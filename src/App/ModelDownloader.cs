@@ -1,6 +1,7 @@
-// First-run download of the recognition model: a tar.gz from GitHub Releases,
-// unpacked into %LOCALAPPDATA%\GigaPisar\model and verified file by file
-// against known SHA-256 hashes. Runs once; the app checks the folder on every start.
+// Download of a recognition model: a tar.gz from GitHub Releases, unpacked into
+// %LOCALAPPDATA%\GigaPisar\model and verified file by file against known SHA-256
+// hashes. On first run, and again when a person picks another model in Settings;
+// the files of the model already there stay for the way back.
 
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -19,18 +20,6 @@ public sealed class ModelDownloadException(DownloadFailure kind, string message,
 
 public static class ModelDownloader
 {
-    public const string ModelUrl =
-        "https://github.com/moznoazachem/giga-pisar-cli/releases/latest/download/gigaam-v3-onnx-int8.tar.gz";
-
-    /// <summary>GigaAM v3 e2e_rnnt, int8 ONNX export. The archive may be repacked; the files inside must not change.</summary>
-    private static readonly Dictionary<string, string> ExpectedSha256 = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["v3_e2e_rnnt_encoder.onnx"] = "dbea5c6158413e34b3707b99b65ec394c63cbd32da4164311f86dd65f86563d6",
-        ["v3_e2e_rnnt_decoder.onnx"] = "a0f27fd86246d57cbe2c7138f3355591fd039e3e1015fd4ff2fd2d3d2d4d319d",
-        ["v3_e2e_rnnt_joint.onnx"] = "8bf573aca80d99ca4226aa0f9d43398998280ec505705955b5c6d92238b3e6d5",
-        ["v3_e2e_rnnt_tokenizer.model"] = "828c12c991019eef952a960661f25a92d6ad279591e2ea466b4aeddf1d20a18a",
-    };
-
     private const long MaxArchiveBytes = 2L << 30;          // sanity cap: the real archive is ~200 MB
     private const long RequiredFreeBytes = 1L << 30;        // archive + unpacked copy + headroom
     private const int ReadBufferBytes = 1 << 16;
@@ -38,7 +27,7 @@ public static class ModelDownloader
 
     public sealed record Progress(long Received, long Total, string Stage);
 
-    public static async Task DownloadAsync(string targetDir, IProgress<Progress> progress, CancellationToken ct)
+    public static async Task DownloadAsync(Core.SpeechModel model, string targetDir, IProgress<Progress> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Settings.LocalDataDir);
         var archive = Path.Combine(Settings.LocalDataDir, "model.tar.gz.part");
@@ -50,13 +39,16 @@ public static class ModelDownloader
             if (free < RequiredFreeBytes)
                 throw new ModelDownloadException(DownloadFailure.NoSpace, $"only {free >> 20} MB free");
 
-            await FetchAsync(archive, progress, ct);
+            await FetchAsync(model.Url, archive, progress, ct);
 
             progress.Report(new Progress(0, 0, "unpack"));
-            await Task.Run(() => Unpack(archive, temp, ct), ct);
+            await Task.Run(() => Unpack(model, archive, temp, ct), ct);
 
-            if (Directory.Exists(targetDir)) Directory.Delete(targetDir, true);
-            Directory.Move(temp, targetDir);
+            // File by file: the other model stays where it is. The config goes last, so a move cut
+            // short never looks like a whole model.
+            Directory.CreateDirectory(targetDir);
+            foreach (var name in model.Sha256.Keys.Append(model.Config))
+                File.Move(Path.Combine(temp, name), Path.Combine(targetDir, name), overwrite: true);
             progress.Report(new Progress(1, 1, "done"));
         }
         catch (ModelDownloadException) { throw; }
@@ -80,7 +72,7 @@ public static class ModelDownloader
         }
     }
 
-    private static async Task FetchAsync(string archive, IProgress<Progress> progress, CancellationToken ct)
+    private static async Task FetchAsync(string url, string archive, IProgress<Progress> progress, CancellationToken ct)
     {
         using var handler = new SocketsHttpHandler { DefaultProxyCredentials = CredentialCache.DefaultCredentials };
         using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -90,7 +82,7 @@ public static class ModelDownloader
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
         idle.CancelAfter(IdleTimeout);
 
-        using var response = await http.GetAsync(ModelUrl, HttpCompletionOption.ResponseHeadersRead, idle.Token);
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, idle.Token);
         response.EnsureSuccessStatusCode();
         long total = response.Content.Headers.ContentLength ?? -1;
         if (total > MaxArchiveBytes) throw new ModelDownloadException(DownloadFailure.Corrupt, $"archive too large: {total}");
@@ -118,7 +110,7 @@ public static class ModelDownloader
         progress.Report(new Progress(received, total, "download"));
     }
 
-    private static void Unpack(string archive, string temp, CancellationToken ct)
+    private static void Unpack(Core.SpeechModel model, string archive, string temp, CancellationToken ct)
     {
         if (Directory.Exists(temp)) Directory.Delete(temp, true);
         Directory.CreateDirectory(temp);
@@ -138,7 +130,7 @@ public static class ModelDownloader
             }
         }
 
-        foreach (var (name, expected) in ExpectedSha256)
+        foreach (var (name, expected) in model.Sha256)
         {
             var path = Path.Combine(temp, name);
             if (!File.Exists(path)) throw new InvalidDataException($"missing {name}");
@@ -146,7 +138,7 @@ public static class ModelDownloader
             var actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
             if (actual != expected) throw new InvalidDataException($"checksum mismatch for {name}");
         }
-        if (!File.Exists(Path.Combine(temp, Core.Recognizer.ModelName + ".yaml")))
+        if (!File.Exists(Path.Combine(temp, model.Config)))
             throw new InvalidDataException("missing model config");
     }
 }

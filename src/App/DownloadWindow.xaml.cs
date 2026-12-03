@@ -11,12 +11,12 @@ public partial class DownloadWindow : Window
     private readonly Func<IProgress<ModelDownloader.Progress>, CancellationToken, Task> _work;
     private readonly string _spaceNeeded;
 
-    /// <summary>The speech model download into targetDir.</summary>
-    public DownloadWindow(string targetDir)
+    /// <summary>The download of a speech model into targetDir.</summary>
+    public DownloadWindow(Core.SpeechModel model, string targetDir)
         : this(L.T("Скачиваю модель распознавания", "Downloading the speech model"),
-               L.T("Это делается один раз. Модель GigaAM от Сбера, около 300 МБ. После загрузки Писарь работает без интернета: звук никуда не отправляется.",
-                   "A one-time step. Sber's GigaAM model, about 300 MB. Afterwards Pisar works offline: audio never leaves your computer."),
-               (progress, ct) => ModelDownloader.DownloadAsync(targetDir, progress, ct),
+               L.T($"Это делается один раз. Модель {model.Title} от Сбера, {model.Megabytes} МБ. После загрузки Писарь работает без интернета: звук никуда не отправляется.",
+                   $"A one-time step. Sber's {model.Title} model, {model.Megabytes} MB. Afterwards Pisar works offline: audio never leaves your computer."),
+               (progress, ct) => ModelDownloader.DownloadAsync(model, targetDir, progress, ct),
                L.T("1 ГБ", "1 GB"))
     {
     }

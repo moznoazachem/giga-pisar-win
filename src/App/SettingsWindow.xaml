@@ -74,6 +74,20 @@
                         <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FreeModelBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="FreeModel_Changed"/>
                     </Grid>
                     <TextBlock x:Name="FreeModelHint" Margin="170,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SpeechModelLabel" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <ComboBox x:Name="SpeechModelBox" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="SpeechModel_Changed"/>
+                            <Border x:Name="SpeechModelBadge" Margin="10,0,0,0" Padding="8,1" CornerRadius="9" Background="#E8890C" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="SpeechModelBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="SpeechModelHint" Margin="170,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                         <CheckBox x:Name="OverlayBox" VerticalAlignment="Center" Click="Overlay_Click"/>
                         <Button x:Name="UnpinButton" Margin="12,0,0,0" Padding="10,2" FontSize="12" Click="Unpin_Click"/>

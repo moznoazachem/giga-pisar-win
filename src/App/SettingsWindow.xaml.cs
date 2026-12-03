@@ -21,8 +21,14 @@ public partial class SettingsWindow : Window
 
     public enum Page { Dictation, Brain, Edit, About }
 
-    public SettingsWindow(Settings settings, Action apply, Action unpin, Func<BrainSource, Task> selectBrain)
+    private readonly Func<Core.SpeechModel?>? _speechModelInUse;
+    private readonly Func<Core.SpeechModel, Task>? _selectSpeechModel;
+
+    public SettingsWindow(Settings settings, Action apply, Action unpin, Func<BrainSource, Task> selectBrain,
+        Func<Core.SpeechModel?>? speechModelInUse = null, Func<Core.SpeechModel, Task>? selectSpeechModel = null)
     {
+        _speechModelInUse = speechModelInUse;
+        _selectSpeechModel = selectSpeechModel;
         _settings = settings;
         _apply = apply;
         _unpin = unpin;
@@ -91,6 +97,8 @@ public partial class SettingsWindow : Window
                                  + "По умолчанию на компьютере с 8 ГБ памяти и меньше модель освобождается через 30 минут простоя.",
                                  "The speech model takes about 400 MB of memory. Once freed, it loads again at the key press, while you speak. "
                                  + "By default it is freed after 30 idle minutes on a computer with 8 GB of memory or less.");
+
+        RefreshSpeechModel();
 
         OverlayBox.Content = L.T("Показывать плашку с волной во время записи", "Show the wave panel while recording");
         SimpleSyntaxBox.Content = L.T("Упрощать синтаксис: одно предложение без заглавной буквы и точки",
@@ -195,6 +203,40 @@ public partial class SettingsWindow : Window
         if (_loading || LanguageBox.SelectedItem is not ComboBoxItem item) return;
         _settings.Language = (UiLanguage)item.Tag;
         _apply();
+    }
+
+    /// <summary>The model row: what runs now, and a badge that stays while the person is on v3
+    /// (the offer window comes only once).</summary>
+    private void RefreshSpeechModel()
+    {
+        var inUse = _speechModelInUse?.Invoke() ?? Core.SpeechModel.V4;
+        SpeechModelLabel.Text = L.T("Модель распознавания", "Speech model");
+        SpeechModelBox.Items.Clear();
+        foreach (var model in new[] { Core.SpeechModel.V3, Core.SpeechModel.V4 })
+            SpeechModelBox.Items.Add(new ComboBoxItem { Content = model.Title, Tag = model });
+        SpeechModelBox.SelectedIndex = inUse == Core.SpeechModel.V3 ? 0 : 1;
+        SpeechModelBox.IsEnabled = _selectSpeechModel != null;
+        SpeechModelBadgeText.Text = L.T("есть новая", "new one out");
+        SpeechModelBadge.Visibility = inUse == Core.SpeechModel.V3 ? Visibility.Visible : Visibility.Collapsed;
+        SpeechModelHint.Text = L.T("v4 новее: понимает английскую речь на уровне больших современных моделей, русский тоже стал точнее. Обе модели остаются на диске, переключаться можно в любой момент.",
+                                   "v4 is newer: it understands English speech on par with large modern models, and Russian is more accurate too. Both models stay on the disk, so you can switch at any time.");
+    }
+
+    private async void SpeechModel_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || _selectSpeechModel == null) return;
+        if (SpeechModelBox.SelectedItem is not ComboBoxItem { Tag: Core.SpeechModel picked } || picked == _speechModelInUse?.Invoke()) return;
+        SpeechModelBox.IsEnabled = false;
+        try { await _selectSpeechModel(picked); }
+        catch (Exception ex) { Log.Write($"speech model switch failed: {ex}"); }
+        finally
+        {
+            // A cancelled download leaves the old model: the row shows what really runs.
+            bool was = _loading;
+            _loading = true;
+            RefreshSpeechModel();
+            _loading = was;
+        }
     }
 
     private void FreeModel_Changed(object sender, SelectionChangedEventArgs e)

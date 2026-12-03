@@ -270,7 +270,7 @@ public partial class PisarApp : Application
                 CleanupApiKey = keyFile != null && File.Exists(keyFile) ? File.ReadAllText(keyFile).Trim() : "sk-00000000000000000000000000000000",
                 CleanupModel = "deepseek-flash",
             };
-            var sw = new SettingsWindow(s, () => { }, () => { }, _ => Task.CompletedTask);
+            var sw = new SettingsWindow(s, () => { }, () => { }, _ => Task.CompletedTask, () => Core.SpeechModel.V3, _ => Task.CompletedTask);   // as an updated install sees it
             sw.ShowPage(kind switch { "brain" or "server" => SettingsWindow.Page.Brain, "about" => SettingsWindow.Page.About, "edit" => SettingsWindow.Page.Edit, _ => SettingsWindow.Page.Dictation });
             Window w = sw;
             w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -371,14 +371,14 @@ public partial class PisarApp : Application
         {
             var modelDir = Environment.GetEnvironmentVariable("PISAR_MODEL_DIR") is { Length: > 0 } env ? env : Settings.ModelDir;
             var sw = Stopwatch.StartNew();
-            using var rec = new Core.Recognizer(modelDir);
+            using var rec = Core.Recognizer.Open(modelDir, Environment.GetEnvironmentVariable("PISAR_MODEL"));
             var load = sw.Elapsed.TotalSeconds;
             var (samples, rate) = Core.AudioUtils.ReadWav(wavPath);
             sw.Restart();
             var text = rec.Transcribe(samples, rate);
             var run = sw.Elapsed.TotalSeconds;
             File.WriteAllText(outPath,
-                $"load={load:F2}s recognize={run:F2}s audio={(double)samples.Length / rate:F1}s rss={Process.GetCurrentProcess().WorkingSet64 / 1048576}MB\n{text}\n");
+                $"load={load:F2}s recognize={run:F2}s audio={(double)samples.Length / rate:F1}s rss={Process.GetCurrentProcess().WorkingSet64 / 1048576}MB model={rec.Model.Id}\n{Dashes.Removed(text)}\n");
             return 0;
         }
         catch (Exception e)
@@ -391,6 +391,7 @@ public partial class PisarApp : Application
     private async void OnStartup(object sender, StartupEventArgs e)
     {
         _settings = Settings.Load();
+        ChosenSpeechModel = _settings.SpeechModel;
         L.Apply(_settings.Language);
         Log.Write($"start v{Version}");
 
@@ -425,7 +426,8 @@ public partial class PisarApp : Application
 
         if (!Core.Recognizer.ModelExists(Settings.ModelDir))
         {
-            var ok = await new DownloadWindow(Settings.ModelDir).RunAsync();
+            // A fresh install gets the new model at once; v3 stays with those who already have it.
+            var ok = await new DownloadWindow(Core.SpeechModel.V4, Settings.ModelDir).RunAsync();
             if (!ok) { Quit(); return; }
         }
 
@@ -468,6 +470,7 @@ public partial class PisarApp : Application
                     $"Put the cursor in any text, hold {Settings.HotkeyTitle(_settings.HotkeyVk)} and speak. Release, and the text appears by itself."),
                 Forms.ToolTipIcon.None);
         }
+        else _ = OfferNewSpeechModelAsync();
     }
 
     // ── updates ──────────────────────────────────────────────────
@@ -700,7 +703,7 @@ public partial class PisarApp : Application
                     Hint(L.T($"Не удалось загрузить модель распознавания: {ex.Message}", $"Could not load the speech model: {ex.Message}"));
                     return;
                 }
-                text = await Task.Run(() => model.Transcribe(samples, Recorder.SampleRate));
+                text = Dashes.Removed(await Task.Run(() => model.Transcribe(samples, Recorder.SampleRate)));
                 if (_settings.DropHesitations) text = Hesitations.Removed(text);
                 if (Brain.CancelledBody(text) is { } kept)
                 {
@@ -806,11 +809,58 @@ public partial class PisarApp : Application
         }
     }
 
+    /// <summary>The person's pick, for the loader that runs on a pool thread.</summary>
+    private static volatile string? ChosenSpeechModel;
+
+    /// <summary>The model dictation runs on; null when none is on the disk.</summary>
+    private Core.SpeechModel? SpeechModelInUse() =>
+        Core.SpeechModel.Present(Settings.ModelDir, _settings.SpeechModel).FirstOrDefault();
+
+    /// <summary>
+    /// A person's pick in Settings or in the offer. A model already on the disk is switched to at once,
+    /// another one is downloaded first; the old files stay for the way back.
+    /// </summary>
+    private async Task SelectSpeechModelAsync(Core.SpeechModel model)
+    {
+        if (!model.ExistsIn(Settings.ModelDir))
+        {
+            var ok = await new DownloadWindow(model, Settings.ModelDir).RunAsync();
+            if (!ok || !model.ExistsIn(Settings.ModelDir)) return;
+        }
+        _settings.SpeechModel = model.Id;
+        _settings.Save();
+        ChosenSpeechModel = model.Id;
+        _settingsWindow?.Localize();   // the row shows the new model even when the pick came from the offer
+        // Never under a take: the model in memory goes only when nothing is recording or recognizing.
+        while (_busy || _recorder.IsRecording) await Task.Delay(200);
+        _model.Reset();
+        _ = _model.GetAsync();
+        _tray?.ShowBalloonTip(4000, L.T("Гига Писарь", "Giga Pisar"),
+            L.T($"Диктовка теперь на {model.Title}", $"Dictation now runs on {model.Title}"), Forms.ToolTipIcon.None);
+    }
+
+    /// <summary>Once, to people who came with an update and still run v3. Fresh installs get v4 at once.</summary>
+    private async Task OfferNewSpeechModelAsync()
+    {
+        if (_settings.SpeechModelOffered || _settings.SpeechModel != null || SpeechModelInUse() != Core.SpeechModel.V3) return;
+        _settings.SpeechModelOffered = true;
+        _settings.Save();
+        int size = Core.SpeechModel.V4.Megabytes;
+        var answer = System.Windows.MessageBox.Show(
+            L.T("GigaAM v4 понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины. Скорость та же.\n\n"
+                + $"Скачается {size} МБ. Прежняя модель останется на диске: если новая не понравится, вернуться можно в настройках одним щелчком.\n\nПопробовать?",
+                "GigaAM v4 understands English speech on par with large modern models and gets English words inside Russian speech right. Russian is more accurate too, slang and work terms most of all. The speed is the same.\n\n"
+                + $"The download is {size} MB. The previous model stays on the disk: if you do not like the new one, switch back in Settings with one click.\n\nTry it?"),
+            L.T("Появилась новая модель распознавания", "A new speech model is out"),
+            MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (answer == MessageBoxResult.Yes) await SelectSpeechModelAsync(Core.SpeechModel.V4);
+    }
+
     private static Core.Recognizer LoadModel()
     {
         var clock = Stopwatch.StartNew();
-        var model = new Core.Recognizer(Settings.ModelDir);
-        Log.Write($"model loaded in {clock.Elapsed.TotalSeconds:F1} s, working set {Environment.WorkingSet >> 20} MB");
+        var model = Core.Recognizer.Open(Settings.ModelDir, ChosenSpeechModel);
+        Log.Write($"model {model.Model.Id} loaded in {clock.Elapsed.TotalSeconds:F1} s, working set {Environment.WorkingSet >> 20} MB");
         return model;
     }
 
@@ -1035,7 +1085,8 @@ public partial class PisarApp : Application
     {
         if (_settingsWindow == null)
         {
-            _settingsWindow = new SettingsWindow(_settings, ApplySettings, () => { _overlay?.Unpin(); _settings.OverlayX = null; _settings.OverlayY = null; _settings.Save(); }, SelectBrainAsync);
+            _settingsWindow = new SettingsWindow(_settings, ApplySettings, () => { _overlay?.Unpin(); _settings.OverlayX = null; _settings.OverlayY = null; _settings.Save(); }, SelectBrainAsync,
+                SpeechModelInUse, SelectSpeechModelAsync);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         }
         _settingsWindow.Show();

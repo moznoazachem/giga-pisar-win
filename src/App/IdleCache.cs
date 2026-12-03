@@ -43,6 +43,10 @@ public sealed class IdleCache<T> : IDisposable where T : class, IDisposable
         return true;
     }
 
+    /// <summary>Lets the object go so that the next use loads it anew (another model was picked).
+    /// The caller makes sure nothing is using it right now.</summary>
+    public void Reset() => Dispose();
+
     public void Dispose()
     {
         if (_value is { IsCompletedSuccessfully: true } loaded) loaded.Result.Dispose();

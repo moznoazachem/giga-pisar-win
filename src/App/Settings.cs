@@ -34,6 +34,13 @@ public sealed class Settings
     /// <summary>Cut "э-э" and "м-м" out of every take, on this computer and with the Brain off (mac #52). On by default, as on Android.</summary>
     public bool DropHesitations { get; set; } = true;
 
+    /// <summary>The speech model the person picked: "v4" or "v3". Not set until they pick one: then v3 stays
+    /// wherever it is installed, and a fresh install runs the v4 it downloaded.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SpeechModel { get; set; }
+    /// <summary>The one-time offer of v4 after an update was shown.</summary>
+    public bool SpeechModelOffered { get; set; }
+
     /// <summary>Leave each dictation on the clipboard as an ordinary copy (VMs, remote desktops).</summary>
     public bool KeepOnClipboard { get; set; }
 
