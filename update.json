@@ -1,8 +1,8 @@
 {
-  "version": "1.0.21",
-  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.21/GigaPisar-Setup.exe",
-  "sha256": "1a7d0156e54295704c56639cfb6d32ec3c80263c36802b8c0a87fe509017b064",
-  "size": 55254098,
-  "notes": "«Убирать «э-э» и «м-м»»: звуки-запинки вырезаются из диктовки прямо на компьютере, без Мозга и без интернета, включено сразу. «Короткие без правки»: при «Править на лету» диктовка короче 12 слов вставляется сразу и никуда не отправляется, команды после слова «Писарь» выполняются всегда.",
-  "notes_en": "\"Remove uh and um\": hesitation sounds are cut out of the take on the computer itself, without the Brain and offline, on by default. \"Short takes as dictated\": with \"Edit on the fly\" a take shorter than 12 words goes in at once and is sent nowhere, commands after \"Pisar\" always run."
+  "version": "1.0.22",
+  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.22/GigaPisar-Setup.exe",
+  "sha256": "8328c6fe2377dcaeaff259579cddf1bcca00feabcc08c7ffdac595e81c21dd0c",
+  "size": 55262869,
+  "notes": "Новая модель распознавания GigaAM v4: понимает английскую речь на уровне больших современных моделей, русский тоже стал точнее. Включается в настройках на вкладке «Диктовка», прежняя модель остаётся на диске, вернуться на неё можно одним щелчком. Длинное тире в надиктованном тексте заменяется на запятую. Пробел между диктовками больше не пропадает, а пока модель загружается, Писарь показывает подсказку.",
+  "notes_en": "New speech model GigaAM v4: it understands English speech on par with large modern models, and Russian is more accurate too. Turn it on in Settings on the Dictation tab; the previous model stays on the disk, one click brings it back. A long dash in dictated text becomes a comma. The space between dictations no longer gets lost, and while the model is loading Pisar shows a hint."
 }
