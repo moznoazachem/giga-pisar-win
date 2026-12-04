@@ -253,7 +253,7 @@ public partial class PisarApp : Application
     /// <summary>
     /// Screenshots for articles: opens Settings on a section with example values (nothing is saved),
     /// captures exactly its frame from the screen and exits. Needs the display on.
-    /// kind: settings | brain (alias server) | about. keyFile, if given, holds a real key so the
+    /// kind: settings | brain (alias server) | about | offer. keyFile, if given, holds a real key so the
     /// key field shows its true length in dots; the file is the caller's to delete.
     /// </summary>
     private static int WindowShot(string kind, string outPath, string lang, string? keyFile)
@@ -272,7 +272,7 @@ public partial class PisarApp : Application
             };
             var sw = new SettingsWindow(s, () => { }, () => { }, _ => Task.CompletedTask, () => Core.SpeechModel.V3, _ => Task.CompletedTask);   // as an updated install sees it
             sw.ShowPage(kind switch { "brain" or "server" => SettingsWindow.Page.Brain, "about" => SettingsWindow.Page.About, "edit" => SettingsWindow.Page.Edit, _ => SettingsWindow.Page.Dictation });
-            Window w = sw;
+            Window w = kind == "offer" ? new OfferWindow(Core.SpeechModel.V4) : sw;
             w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             w.Topmost = true;
             w.Show();
@@ -845,15 +845,9 @@ public partial class PisarApp : Application
         if (_settings.SpeechModelOffered || _settings.SpeechModel != null || SpeechModelInUse() != Core.SpeechModel.V3) return;
         _settings.SpeechModelOffered = true;
         _settings.Save();
-        int size = Core.SpeechModel.V4.Megabytes;
-        var answer = System.Windows.MessageBox.Show(
-            L.T("GigaAM v4 понимает английскую речь на уровне больших современных моделей и правильно пишет английские слова посреди русской речи. Русский тоже стал точнее, особенно сленг и рабочие термины. Скорость та же.\n\n"
-                + $"Скачается {size} МБ. Прежняя модель останется на диске: если новая не понравится, вернуться можно в настройках одним щелчком.\n\nПопробовать?",
-                "GigaAM v4 understands English speech on par with large modern models and gets English words inside Russian speech right. Russian is more accurate too, slang and work terms most of all. The speed is the same.\n\n"
-                + $"The download is {size} MB. The previous model stays on the disk: if you do not like the new one, switch back in Settings with one click.\n\nTry it?"),
-            L.T("Появилась новая модель распознавания", "A new speech model is out"),
-            MessageBoxButton.YesNo, MessageBoxImage.Information);
-        if (answer == MessageBoxResult.Yes) await SelectSpeechModelAsync(Core.SpeechModel.V4);
+        var offer = new OfferWindow(Core.SpeechModel.V4) { Topmost = true };
+        offer.ShowDialog();
+        if (offer.Accepted) await SelectSpeechModelAsync(Core.SpeechModel.V4);
     }
 
     private static Core.Recognizer LoadModel()
