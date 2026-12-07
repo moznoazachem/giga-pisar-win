@@ -1,8 +1,8 @@
 {
-  "version": "1.0.22",
-  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.22/GigaPisar-Setup.exe",
-  "sha256": "8328c6fe2377dcaeaff259579cddf1bcca00feabcc08c7ffdac595e81c21dd0c",
-  "size": 55262869,
-  "notes": "Новая модель распознавания GigaAM v4: понимает английскую речь на уровне больших современных моделей, русский тоже стал точнее. Включается в настройках на вкладке «Диктовка», прежняя модель остаётся на диске, вернуться на неё можно одним щелчком. Длинное тире в надиктованном тексте заменяется на запятую. Пробел между диктовками больше не пропадает, а пока модель загружается, Писарь показывает подсказку.",
-  "notes_en": "New speech model GigaAM v4: it understands English speech on par with large modern models, and Russian is more accurate too. Turn it on in Settings on the Dictation tab; the previous model stays on the disk, one click brings it back. A long dash in dictated text becomes a comma. The space between dictations no longer gets lost, and while the model is loading Pisar shows a hint."
+  "version": "1.0.23",
+  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.23/GigaPisar-Setup.exe",
+  "sha256": "ec2d50efc3502fd987301869e6988e20d20783767d4321918ffd88662f8c3258",
+  "size": 55268807,
+  "notes": "Свой знак в конце каждой диктовки, например «;» или «,»: задаётся в настройках на вкладке «Диктовка», точка в конце уступает ему место. Если новая модель уже выбрана в настройках, Писарь больше не предлагает её отдельным окном, а две загрузки модели не идут одновременно. В журнал пишется, сколько времени возвращается прежнее содержимое буфера обмена (сам текст туда не попадает).",
+  "notes_en": "A mark of your own at the end of every dictation, for example \";\" or \",\": set it in Settings on the Dictation tab, a closing period gives way to it. If the new model is already picked in Settings, Pisar no longer offers it in a separate window, and two model downloads never run at once. The log records how long it takes to put the previous clipboard back (the text itself never goes there)."
 }
