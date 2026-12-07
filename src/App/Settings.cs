@@ -33,6 +33,8 @@ public sealed class Settings
     public bool SimpleSyntax { get; set; }
     /// <summary>Cut "э-э" and "м-м" out of every take, on this computer and with the Brain off (mac #52). On by default, as on Android.</summary>
     public bool DropHesitations { get; set; } = true;
+    /// <summary>A mark of one's own at the end of every dictation, such as ";" (#20). Empty: none.</summary>
+    public string EndMark { get; set; } = "";
 
     /// <summary>The speech model the person picked: "v4" or "v3". Not set until they pick one: then v3 stays
     /// wherever it is installed, and a fresh install runs the v4 it downloaded.</summary>

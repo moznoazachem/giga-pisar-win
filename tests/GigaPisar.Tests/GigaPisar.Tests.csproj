@@ -29,6 +29,7 @@
     <Compile Include="..\..\src\App\Hesitations.cs" Link="App\Hesitations.cs" />
     <Compile Include="..\..\src\App\Dashes.cs" Link="App\Dashes.cs" />
     <Compile Include="..\..\src\App\Spacing.cs" Link="App\Spacing.cs" />
+    <Compile Include="..\..\src\App\EndMark.cs" Link="App\EndMark.cs" />
   </ItemGroup>
 
 </Project>

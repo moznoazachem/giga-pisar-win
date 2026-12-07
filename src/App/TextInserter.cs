@@ -153,7 +153,10 @@ public static class TextInserter
             if (KeepOnClipboard) return InsertResult.Done;   // the dictation stays, as asked
             // A VM's guest gets a longer moment, then the previous clipboard returns there too (#21).
             restoreOwnsGate = true;
-            _ = RestoreClipboardAsync(ui, saved, sequence, vm ? VmClipboardRestoreDelayMs : ClipboardRestoreDelayMs, cancellationToken);
+            int delay = vm ? VmClipboardRestoreDelayMs : ClipboardRestoreDelayMs;
+            // Formats only, never the text (#21: the previous clipboard came back seconds late).
+            Log.Write($"clipboard: restore in {delay} ms, vm={vm}, previous={(saved == null ? "none, will clear" : "saved")}");
+            _ = RestoreClipboardAsync(ui, saved, sequence, delay, cancellationToken);
             return InsertResult.Done;
         }
         finally
@@ -165,18 +168,29 @@ public static class TextInserter
     private static async Task RestoreClipboardAsync(Dispatcher ui, IDataObject? saved, uint sequence,
         int delayMs, CancellationToken cancellationToken)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
-            if (sequence == 0 || ui.HasShutdownStarted || ui.HasShutdownFinished) return;
+            if (sequence == 0 || ui.HasShutdownStarted || ui.HasShutdownFinished)
+            {
+                Log.Write($"clipboard: restore skipped, sequence={sequence}");
+                return;
+            }
+            // Send priority: a busy UI thread (the overlay fading out, a settings redraw) must not hold the restore back (#21).
             await ui.InvokeAsync(() =>
             {
                 if (cancellationToken.IsCancellationRequested || ui.HasShutdownStarted) return;
-                if (Native.GetClipboardSequenceNumber() != sequence) return;
+                if (Native.GetClipboardSequenceNumber() != sequence)
+                {
+                    Log.Write($"clipboard: changed by someone else after {clock.ElapsedMilliseconds} ms, left as it is");
+                    return;
+                }
                 // Nothing to give back: still clear it, so the dictation does not linger there.
                 if (saved == null) Clipboard.Clear();
                 else Clipboard.SetDataObject(saved, true);
-            }, DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
+                Log.Write($"clipboard: {(saved == null ? "cleared" : "restored")} after {clock.ElapsedMilliseconds} ms");
+            }, DispatcherPriority.Send, cancellationToken).Task.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || ui.HasShutdownStarted)
         {

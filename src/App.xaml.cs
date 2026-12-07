@@ -758,6 +758,10 @@ public partial class PisarApp : Application
             else if (text.Length > 0)
                 Log.Write($"insert as is: simple={_settings.SimpleSyntax} selection={editedSelection} command={brainCommand}");
 
+            // The person's own mark at the end of a dictation (#20); a Brain answer to a command or an edited selection goes in as is.
+            if (text.Length > 0 && !editedSelection && !brainCommand && _settings.EndMark.Length > 0)
+                text = EndMark.Apply(text, _settings.EndMark);
+
             // A trailing space, so the next dictation does not stick to this one ("работает.Хотя").
             // Not when the text replaces a selection: there it would be one space too many.
             if (text.Length > 0 && !editedSelection && !char.IsWhiteSpace(text[^1])) text += " ";
@@ -809,6 +813,9 @@ public partial class PisarApp : Application
         }
     }
 
+    /// <summary>The speech model download under way, started from Settings or the offer; null when none is.</summary>
+    private DownloadWindow? _speechModelDownload;
+
     /// <summary>The person's pick, for the loader that runs on a pool thread.</summary>
     private static volatile string? ChosenSpeechModel;
 
@@ -822,9 +829,22 @@ public partial class PisarApp : Application
     /// </summary>
     private async Task SelectSpeechModelAsync(Core.SpeechModel model)
     {
+        // A pick in Settings answers the one-time offer too: it must not pop up over the download (#61).
+        _settings.SpeechModelOffered = true;
         if (!model.ExistsIn(Settings.ModelDir))
         {
-            var ok = await new DownloadWindow(model, Settings.ModelDir).RunAsync();
+            // One download at a time: a second pick only brings the running one forward.
+            if (_speechModelDownload != null)
+            {
+                _speechModelDownload.Activate();
+                return;
+            }
+            _settings.Save();
+            var window = new DownloadWindow(model, Settings.ModelDir);
+            _speechModelDownload = window;
+            bool ok;
+            try { ok = await window.RunAsync(); }
+            finally { _speechModelDownload = null; }
             if (!ok || !model.ExistsIn(Settings.ModelDir)) return;
         }
         _settings.SpeechModel = model.Id;
@@ -842,7 +862,8 @@ public partial class PisarApp : Application
     /// <summary>Once, to people who came with an update and still run v3. Fresh installs get v4 at once.</summary>
     private async Task OfferNewSpeechModelAsync()
     {
-        if (_settings.SpeechModelOffered || _settings.SpeechModel != null || SpeechModelInUse() != Core.SpeechModel.V3) return;
+        if (_settings.SpeechModelOffered || _speechModelDownload != null
+            || _settings.SpeechModel != null || SpeechModelInUse() != Core.SpeechModel.V3) return;
         _settings.SpeechModelOffered = true;
         _settings.Save();
         var offer = new OfferWindow(Core.SpeechModel.V4) { Topmost = true };

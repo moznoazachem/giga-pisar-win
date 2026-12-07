@@ -106,6 +106,10 @@ public partial class SettingsWindow : Window
         SimpleSyntaxBox.ToolTip = L.T("Как реплика в переписке: «ок, буду в пять». Вопрос и восклицательный знак остаются.",
                                       "Like a chat reply: \"ok, see you at five\". Question and exclamation marks stay.");
         SimpleSyntaxBox.IsChecked = _settings.SimpleSyntax;
+        EndMarkLabel.Text = L.T("Знак в конце диктовки", "Mark at the end of a dictation");
+        EndMarkHint.Text = L.T("Ставится в конце каждой диктовки, например «;»: «проверь тесты; обнови документацию;». Пусто: не ставится.",
+                               "Goes at the end of every dictation, for example \";\": \"run the tests; update the docs;\". Empty: none.");
+        if (EndMarkBox.Text != _settings.EndMark) EndMarkBox.Text = _settings.EndMark;
         HesitationsBox.Content = L.T("Убирать «э-э» и «м-м»", "Remove \"uh\" and \"um\"");
         HesitationsBox.ToolTip = L.T("Вырезает из диктовки звуки-запинки: «э-э», «а-а», «м-м». Работает на самом компьютере, без интернета.",
                                      "Cuts hesitation sounds like «э-э», «а-а», «м-м» out of the take. Works on this computer, offline.");
@@ -294,6 +298,14 @@ public partial class SettingsWindow : Window
     private void Hesitations_Click(object sender, RoutedEventArgs e)
     {
         _settings.DropHesitations = HesitationsBox.IsChecked == true;
+        _apply();
+    }
+
+    private void EndMark_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        var mark = GigaPisar.App.EndMark.Clean(EndMarkBox.Text);
+        if (mark == _settings.EndMark) return;
+        _settings.EndMark = mark;
         _apply();
     }
 
