@@ -44,7 +44,7 @@ internal static class RecorderInternals
     {
         var device = (MMDevice)RuntimeHelpers.GetUninitializedObject(typeof(MMDevice));   // nothing here touches it but Dispose
         var constructor = CaptureType.GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single();
-        return new CaptureHandle(constructor.Invoke([owner, device, fake.Recorder, false]));
+        return new CaptureHandle(constructor.Invoke([owner, device, fake.Recorder, false, false]));
     }
 
     /// <summary>Hands the recorder a finished open, as if StartAsync had produced this capture.</summary>

@@ -41,6 +41,9 @@ public partial class SettingsWindow : Window
 
     public void ShowPage(Page page) => Nav.SelectedIndex = (int)page;
 
+    /// <summary>For --shot: the bottom of the page.</summary>
+    public void ScrollToEnd() => PageScroll.ScrollToEnd();
+
     private void Nav_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (Nav.SelectedIndex < 0) { Nav.SelectedIndex = _lastPage; return; }

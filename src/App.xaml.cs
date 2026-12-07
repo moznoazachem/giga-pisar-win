@@ -277,6 +277,11 @@ public partial class PisarApp : Application
             w.Topmost = true;
             w.Show();
             w.Activate();
+            if (kind == "dictation-end")
+            {
+                await Task.Delay(300);
+                sw.ScrollToEnd();
+            }
             await Task.Delay(1500);
             var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
             if (Native.DwmGetWindowAttribute(hwnd, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out var r, System.Runtime.InteropServices.Marshal.SizeOf<Native.RECT>()) != 0)
