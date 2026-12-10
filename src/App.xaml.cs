@@ -93,7 +93,9 @@ public partial class PisarApp : Application
         {
             // Diagnostics: what UI Automation reports as selected in the foreground app.
             var sel = SelectionReader.TryGetAsync().GetAwaiter().GetResult();
-            File.WriteAllText(args[1], sel == null ? "(no selection)\n" : $"{sel.Length} chars:\n{sel}\n");
+            var before = SelectionReader.CharBeforeCaretAsync().GetAwaiter().GetResult();
+            File.WriteAllText(args[1], (sel == null ? "(no selection)\n" : $"{sel.Length} chars:\n{sel}\n")
+                + (before == null ? "(no character before the caret)\n" : $"before the caret: U+{(int)before.Value:X4}\n"));
             return 0;
         }
         if (args.Length >= 3 && args[0] == "--shot")

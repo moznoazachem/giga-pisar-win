@@ -11,8 +11,6 @@
 
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Automation;
-using System.Windows.Automation.Text;
 
 namespace GigaPisar.App;
 
@@ -80,17 +78,15 @@ public static class SelectionReader
 
     private static char? ReadCharBeforeCaret()
     {
+        Uia.Range[]? ranges = null;
         try
         {
-            var focused = AutomationElement.FocusedElement;
-            if (focused == null) return null;
-            if (!focused.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
-            var ranges = text.GetSelection();
-            if (ranges.Length != 1) return null;
-            if (ranges[0].GetText(1).Length > 0) return null;   // a selection: the paste replaces it
-            var r = ranges[0].Clone();
-            if (r.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -1) == 0) return null;
-            var s = r.GetText(2);
+            ranges = FocusedSelection();
+            if (ranges is not { Length: 1 }) return null;
+            if (ranges[0].Text(1).Length > 0) return null;   // a selection: the paste replaces it
+            using var r = ranges[0].Clone();
+            if (!r.StartBackOneChar()) return null;
+            var s = r.Text(2);
             return s.Length == 1 ? s[0] : null;
         }
         catch (Exception e)
@@ -98,6 +94,22 @@ public static class SelectionReader
             Log.Write($"caret: {e.GetType().Name}");
             return null;
         }
+        finally
+        {
+            if (ranges != null) foreach (var r in ranges) r.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A Chromium window turns its accessibility on only when somebody asks, and the first
+    /// answer may come before the text is there: such a window is asked once more.
+    /// </summary>
+    private static Uia.Range[]? FocusedSelection()
+    {
+        var ranges = Uia.FocusedSelection();
+        if (ranges != null || !ClassOf(Native.GetForegroundWindow()).StartsWith("Chrome_", StringComparison.Ordinal)) return ranges;
+        Thread.Sleep(80);
+        return Uia.FocusedSelection();
     }
 
     private static string ClassOf(IntPtr hwnd)
@@ -120,17 +132,16 @@ public static class SelectionReader
 
     private static (Answer, string?) Read()
     {
+        Uia.Range[]? ranges = null;
         try
         {
-            var focused = AutomationElement.FocusedElement;
-            if (focused == null) return (Answer.Unsupported, null);
-            if (!focused.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return (Answer.Unsupported, null);
-            var ranges = text.GetSelection();
+            ranges = FocusedSelection();
+            if (ranges == null) return (Answer.Unsupported, null);
             if (ranges.Length == 0) return (Answer.Nothing, null);
             var sb = new StringBuilder();
-            foreach (TextPatternRange r in ranges)
+            foreach (var r in ranges)
             {
-                sb.Append(r.GetText(MaxChars - sb.Length));
+                sb.Append(r.Text(MaxChars - sb.Length));
                 if (sb.Length >= MaxChars) break;
             }
             var s = sb.ToString();
@@ -140,6 +151,10 @@ public static class SelectionReader
         {
             Log.Write($"selection: {e.GetType().Name}");
             return (Answer.Unsupported, null);
+        }
+        finally
+        {
+            if (ranges != null) foreach (var r in ranges) r.Dispose();
         }
     }
 }
