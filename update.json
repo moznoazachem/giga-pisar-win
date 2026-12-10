@@ -1,8 +1,8 @@
 {
-  "version": "1.0.23",
-  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.23/GigaPisar-Setup.exe",
-  "sha256": "ec2d50efc3502fd987301869e6988e20d20783767d4321918ffd88662f8c3258",
-  "size": 55268807,
-  "notes": "Свой знак в конце каждой диктовки, например «;» или «,»: задаётся в настройках на вкладке «Диктовка», точка в конце уступает ему место. Если новая модель уже выбрана в настройках, Писарь больше не предлагает её отдельным окном, а две загрузки модели не идут одновременно. В журнал пишется, сколько времени возвращается прежнее содержимое буфера обмена (сам текст туда не попадает).",
-  "notes_en": "A mark of your own at the end of every dictation, for example \";\" or \",\": set it in Settings on the Dictation tab, a closing period gives way to it. If the new model is already picked in Settings, Pisar no longer offers it in a separate window, and two model downloads never run at once. The log records how long it takes to put the previous clipboard back (the text itself never goes there)."
+  "version": "1.0.24",
+  "url": "https://github.com/moznoazachem/giga-pisar-win/releases/download/v1.0.24/GigaPisar-Setup.exe",
+  "sha256": "c06a0c36a952b15ccd809c375f8a70d06e2ac404385c8a13fc5163e546cdd34e",
+  "size": 55274557,
+  "notes": "Писарь больше не закрывается после диктовки в браузерах и других окнах на Windows 11: знак перед курсором и выделенный текст теперь читаются через другой системный интерфейс.",
+  "notes_en": "Pisar no longer closes after a dictation in browsers and other windows on Windows 11: the character before the caret and the selected text are now read through another system interface."
 }
