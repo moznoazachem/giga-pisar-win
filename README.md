@@ -11,12 +11,20 @@ text lands where the caret is. By default it is inserted through the clipboard
 History or the cloud clipboard); "type like a keyboard" is available as an
 alternative in Settings.
 
+The audio source is chosen in **Settings → Dictation → Audio source** or in the
+tray menu → **Audio source**: **Microphone** (the default input, your voice) or
+**Computer audio** — what the default playback device is playing (WASAPI
+loopback), for meetings, lectures and video. No virtual audio cable is needed;
+only the selected source is captured, and only while recording.
+
 ## What the app does on your machine
 
 - Installs a global low-level keyboard hook to see the dictation key before
   other apps do. It compares every key event with the configured key and
   swallows only that key; nothing is stored or logged.
-- Captures the default microphone only while the key is held.
+- Captures the selected audio source only while recording: the default
+  microphone, or with Computer audio selected, what the default playback device
+  is playing (WASAPI loopback). The other source is not opened.
 - Optional **Brain**, off by default: an AI model edits the dictated text on
   command, as in the macOS app. End a phrase with "Писарь, исправь" (fix it),
   "Писарь, сократи" (shorten), "Писарь, переведи на английский" (translate)
@@ -58,9 +66,9 @@ alternative in Settings.
 - `src/Core`: recognition engine: log-mel features, ONNX Runtime sessions,
   greedy RNN-T decoding, SentencePiece decoding. A port of `giga_core.py`
   from giga-pisar-cli.
-- `src/App`: tray application (WPF + WinForms tray icon): microphone capture,
-  keyboard hook on its own message-loop thread, text insertion, overlay,
-  settings, model download.
+- `src/App`: tray application (WPF + WinForms tray icon): microphone and
+  computer-audio (WASAPI loopback) capture, keyboard hook on its own
+  message-loop thread, text insertion, overlay, settings, model download.
 - `installer/setup.iss`: Inno Setup script (Russian and English wizard).
 - `tools/make_icon.py`: builds `app.ico` from the macOS iconset.
 - `build.sh`: cross-build from macOS over SSH to a Windows machine
@@ -91,7 +99,15 @@ GigaPisar.exe --transcribe input.wav result.txt
 `PISAR_MODEL_DIR` is honoured by this headless mode only; the tray app always
 uses `%LOCALAPPDATA%\GigaPisar\model`.
 
-Unit tests of the microphone capture need no microphone and run on Windows, Linux or macOS:
+Check a capture source without the tray app (the second form records the default
+playback device in loopback mode; play something to hear it):
+
+```
+GigaPisar.exe --mic-test out.txt           # 2 s from the default microphone
+GigaPisar.exe --mic-test out.txt system    # 2 s from the default playback device
+```
+
+Unit tests of the audio capture need no microphone and run on Windows, Linux or macOS:
 
 ```
 dotnet test tests/GigaPisar.Tests

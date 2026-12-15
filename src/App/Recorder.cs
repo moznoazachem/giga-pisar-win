@@ -1,4 +1,6 @@
-// Microphone capture at 16 kHz mono through WASAPI (NAudio 3's WasapiRecorder).
+// Capture at 16 kHz mono through WASAPI (NAudio 3's WasapiRecorder): the default
+// microphone, or — for CaptureSource.SystemAudio — whatever the default playback
+// device is playing (WASAPI loopback: meetings, lectures, video).
 //
 // First choice is shared mode with the audio engine's own conversion: we ask for 16 kHz mono PCM
 // and Windows resamples from whatever the device runs at, so the model gets exactly the format it
@@ -16,6 +18,9 @@ using NAudio.Dsp;
 using NAudio.Wave;
 
 namespace GigaPisar.App;
+
+/// <summary>Where a take gets its sound: the default microphone or the default playback device (loopback).</summary>
+public enum CaptureSource { Microphone, SystemAudio }
 
 public sealed class Recorder : IDisposable
 {
@@ -35,10 +40,11 @@ public sealed class Recorder : IDisposable
     /// <summary>Digital silence (-120 dBFS): no real input, however quiet, gets this low.</summary>
     private const double SilentRms = 1e-6;
 
+    private readonly CaptureSource _source;
     private Task<Capture>? _take;   // from StartAsync until StopAsync takes it over
     // Capture in the device's own format: set once the engine's conversion fails us, or by
     // PISAR_CAPTURE=device (testing aid for the fallback path).
-    private volatile bool _deviceFormat = Environment.GetEnvironmentVariable("PISAR_CAPTURE") == "device";
+    private volatile bool _deviceFormat;
     // Some drivers refuse an event-driven stream (E_INVALIDARG at Initialize); polling is the fallback.
     private volatile bool _polling;
     private readonly List<float> _samples = new(SampleRate * 30);
@@ -71,34 +77,54 @@ public sealed class Recorder : IDisposable
     /// <summary>How the last take was captured (device format, who converts it); for the log.</summary>
     public string Backend { get; private set; } = "";
 
+    /// <summary>What this recorder listens to; fixed for its lifetime.</summary>
+    public CaptureSource Source => _source;
+
     /// <summary>Raised on the capture thread when the take reaches <see cref="MaxTake"/>.</summary>
     public event Action? TakeTooLong;
 
-    /// <summary>Number of active recording devices Windows reports.</summary>
-    public static int DeviceCount
-    {
-        get
-        {
-            try
-            {
-                using var enumerator = new MMDeviceEnumerator();
-                using var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
-                return devices.Count;
-            }
-            catch { return 0; }
-        }
-    }
-
-    /// <summary>Friendly name of the Windows default input device.</summary>
-    public static string DefaultDeviceName()
+    /// <summary>Active recording devices for a source: microphones or playback endpoints.</summary>
+    public static int DeviceCountFor(CaptureSource source)
     {
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            using var devices = enumerator.EnumerateAudioEndPoints(FlowOf(source), DeviceState.Active);
+            return devices.Count;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>Number of active recording devices Windows reports.</summary>
+    public static int DeviceCount => DeviceCountFor(CaptureSource.Microphone);
+
+    /// <summary>Friendly name of the Windows default input or output device.</summary>
+    public static string DefaultDeviceNameFor(CaptureSource source)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(FlowOf(source), Role.Console);
             return device.FriendlyName;
         }
-        catch { return L.T("не найден", "none found"); }
+        catch
+        {
+            return source == CaptureSource.SystemAudio
+                ? L.T("динамики не найдены", "no speakers found")
+                : L.T("не найден", "none found");
+        }
+    }
+
+    /// <summary>Friendly name of the Windows default input device.</summary>
+    public static string DefaultDeviceName() => DefaultDeviceNameFor(CaptureSource.Microphone);
+
+    private static DataFlow FlowOf(CaptureSource source) =>
+        source == CaptureSource.SystemAudio ? DataFlow.Render : DataFlow.Capture;
+
+    public Recorder(CaptureSource source = CaptureSource.Microphone)
+    {
+        _source = source;
+        _deviceFormat = Environment.GetEnvironmentVariable("PISAR_CAPTURE") == "device";
     }
 
     private static string NotResponding =>
@@ -245,8 +271,9 @@ public sealed class Recorder : IDisposable
         // Some endpoints are reported to deliver the engine-converted stream as pure digital silence while
         // their own format works (RustAudio/cpal#1200, cjpais/Handy#2141). A full second of exact zeros is
         // not a quiet room: capture in the device format from the next take on. A muted microphone looks
-        // the same, and then the switch costs nothing.
-        if (!capture.DeviceFormat && result.Length >= SampleRate && _takePeak == 0)
+        // the same, and then the switch costs nothing. Loopback is left alone: when the computer plays
+        // nothing, exact zeros are the right answer, not a broken converter.
+        if (_source == CaptureSource.Microphone && !capture.DeviceFormat && result.Length >= SampleRate && _takePeak == 0)
         {
             _deviceFormat = true;
             Log.Write("capture: the converted stream was digital silence; using the device format from now on");
@@ -286,19 +313,21 @@ public sealed class Recorder : IDisposable
             _recorder = recorder;
             DeviceFormat = deviceFormat;
             _converter = new Converter(recorder.WaveFormat);   // throws for a device format we cannot read
+            var kind = owner._source == CaptureSource.SystemAudio ? "wasapi-loopback" : "wasapi";
             Backend = (deviceFormat
-                ? $"wasapi/{Converter.Describe(recorder.WaveFormat)}/converted-here"
-                : $"wasapi/{MixFormatOf(device)}/converted-by-windows") + (polling ? "/polled" : "");
+                ? $"{kind}/{Converter.Describe(recorder.WaveFormat)}/converted-here"
+                : $"{kind}/{MixFormatOf(device)}/converted-by-windows") + (polling ? "/polled" : "");
             recorder.DataAvailable += OnData;
             recorder.RecordingStopped += OnStopped;
         }
 
-        /// <summary>Opens the Windows default input and returns once it is really capturing.</summary>
+        /// <summary>Opens the Windows default input (or playback device for loopback) and returns once it is really capturing.</summary>
         public static Capture Open(Recorder owner, bool deviceFormat, bool polling)
         {
+            var loopback = owner._source == CaptureSource.SystemAudio;
             MMDevice device;
             using (var enumerator = new MMDeviceEnumerator())
-                device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+                device = enumerator.GetDefaultAudioEndpoint(loopback ? DataFlow.Render : DataFlow.Capture, Role.Console);
             WasapiRecorder? recorder = null;
             Capture capture;
             try
@@ -307,6 +336,7 @@ public sealed class Recorder : IDisposable
                     .WithDevice(device)
                     .WithBufferLength(BufferMilliseconds)
                     .WithMmcssThreadPriority("Audio");
+                if (loopback) builder = builder.WithLoopbackCapture();
                 if (polling) builder = builder.WithPollingSync();
                 if (!deviceFormat) builder = builder.WithFormat(new WaveFormat(SampleRate, 16, 1));   // shared mode: the engine converts
                 recorder = builder.Build();

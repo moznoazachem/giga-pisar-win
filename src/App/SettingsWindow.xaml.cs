@@ -68,6 +68,9 @@ public partial class SettingsWindow : Window
         Intro.Text = L.T("Курсор в любой текст, зажмите клавишу и говорите. Отпустите, и текст появится сам.",
                          "Cursor in any text, hold the key and speak. Release and the text appears by itself.");
         HotkeyLabel.Text = L.T("Клавиша диктовки", "Dictation key");
+        SourceLabel.Text = L.T("Источник звука", "Audio source");
+        SourceHint.Text = L.T("Микрофон — ваш голос. Звук компьютера — то, что играют динамики или наушники: телемосты, лекции, видео. Запись идёт только пока зажата клавиша диктовки или включена запись без удержания.",
+                              "Microphone — your voice. Computer audio — what the speakers or headphones play: meetings, lectures, video. Recording runs only while the dictation key is held or hands-free recording is on.");
         InsertLabel.Text = L.T("Как вставлять текст", "How to insert text");
         LanguageLabel.Text = L.T("Язык интерфейса", "Interface language");
 
@@ -75,6 +78,11 @@ public partial class SettingsWindow : Window
         foreach (var (vk, ru, en) in Settings.HotkeyChoices)
             HotkeyBox.Items.Add(new ComboBoxItem { Content = L.T(ru, en), Tag = vk });
         HotkeyBox.SelectedIndex = Math.Max(0, Array.FindIndex(Settings.HotkeyChoices, c => c.vk == _settings.HotkeyVk));
+
+        SourceBox.Items.Clear();
+        SourceBox.Items.Add(new ComboBoxItem { Content = L.T("Микрофон", "Microphone"), Tag = CaptureSource.Microphone });
+        SourceBox.Items.Add(new ComboBoxItem { Content = L.T("Звук компьютера (динамики, телемосты)", "Computer audio (speakers, meetings)"), Tag = CaptureSource.SystemAudio });
+        SourceBox.SelectedIndex = _settings.AudioSource == CaptureSource.SystemAudio ? 1 : 0;
 
         InsertBox.Items.Clear();
         InsertBox.Items.Add(new ComboBoxItem { Content = L.T("Печатать как с клавиатуры", "Type like a keyboard") });
@@ -185,7 +193,9 @@ public partial class SettingsWindow : Window
                          $"Giga Pisar {PisarApp.Version}. Speech is recognized on your computer by Sber's GigaAM model; audio never leaves it.");
         ModelPath.Text = L.T("Модель: ", "Model: ") + Settings.ModelDir;
         CodeLink.Text = L.T("исходный код", "source code");
-        MicLine.Text = L.T("Микрофон: ", "Microphone: ") + Recorder.DefaultDeviceName();
+        MicLine.Text = _settings.AudioSource == CaptureSource.SystemAudio
+            ? L.T("Звук компьютера: ", "Computer audio: ") + Recorder.DefaultDeviceNameFor(CaptureSource.SystemAudio)
+            : L.T("Микрофон: ", "Microphone: ") + Recorder.DefaultDeviceNameFor(CaptureSource.Microphone);
         ModelLink.Text = L.T("модель GigaAM от Сбера", "GigaAM model by Sber");
         LogLink.Text = L.T("Открыть папку с журналом", "Open the log folder");
         _loading = false;
@@ -195,6 +205,13 @@ public partial class SettingsWindow : Window
     {
         if (_loading || HotkeyBox.SelectedItem is not ComboBoxItem item) return;
         _settings.HotkeyVk = (int)item.Tag;
+        _apply();
+    }
+
+    private void Source_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SourceBox.SelectedItem is not ComboBoxItem item) return;
+        _settings.AudioSource = (CaptureSource)item.Tag;
         _apply();
     }
 
