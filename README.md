@@ -17,6 +17,29 @@ tray menu → **Audio source**: **Microphone** (the default input, your voice) o
 loopback), for meetings, lectures and video. No virtual audio cable is needed;
 only the selected source is captured, and only while recording.
 
+## Changes from upstream (this fork)
+
+Compared with upstream [`moznoazachem/giga-pisar-win`](https://github.com/moznoazachem/giga-pisar-win)
+at `c105074` (v1.0.24), this fork adds one feature: dictating from **computer
+audio** (the default playback device, WASAPI loopback) as an alternative to the
+microphone. Microphone dictation is unchanged and remains the default; there are
+no new dependencies, models or network traffic.
+
+| File | Change |
+|---|---|
+| `src/App/Recorder.cs` | `CaptureSource { Microphone, SystemAudio }`. For `SystemAudio`, `Recorder` opens the default playback endpoint (`DataFlow.Render`) with `WasapiRecorderBuilder.WithLoopbackCapture()` instead of the default microphone. Added `Source`, `DeviceCountFor`, `DefaultDeviceNameFor`; backend label `wasapi-loopback/...`; the microphone-only "digital silence → device format" fallback is skipped for loopback. |
+| `src/App/Settings.cs` | New `AudioSource` setting (`Microphone` by default); existing `settings.json` files load unchanged. |
+| `src/App/SettingsWindow.xaml`, `src/App/SettingsWindow.xaml.cs` | "Audio source" picker and hint in Settings → Dictation; the About line shows the active source and device. |
+| `src/App.xaml.cs` | Separate microphone and computer-audio recorders; the active one is fixed for the whole take. Tray menu → "Audio source" radio switch. Source-specific error and silence hints. `--mic-test out.txt [system]` diagnostic. |
+| `tests/GigaPisar.Tests/CaptureLifecycleTests.cs`, `tests/GigaPisar.Tests/RecorderInternals.cs` | Three tests: loopback silence keeps the converted stream, backend label names the source, loopback take returns audio and peak. |
+| `README.md` | Audio-source description, diagnostic command and this summary. |
+
+Not changed: recognition models, the Brain, text insertion, hotkeys, overlay,
+installer and updater. Known limitations: loopback records the whole default
+playback device (notifications and other sounds included) and only the default
+output device is used; as before, a take is recognized after the key is released
+(5-minute limit), not streamed word by word while speaking.
+
 ## What the app does on your machine
 
 - Installs a global low-level keyboard hook to see the dictation key before
