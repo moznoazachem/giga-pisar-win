@@ -63,15 +63,20 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock x:Name="HotkeyLabel" VerticalAlignment="Center"/>
                         <ComboBox Grid.Column="1" x:Name="HotkeyBox" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Hotkey_Changed"/>
-                        <TextBlock x:Name="InsertLabel" Grid.Row="1" Margin="0,10,0,0" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="InsertBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Insert_Changed"/>
-                        <TextBlock x:Name="LanguageLabel" Grid.Row="2" Margin="0,10,0,0" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="LanguageBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Language_Changed"/>
-                        <TextBlock x:Name="FreeModelLabel" Grid.Row="3" Margin="0,10,0,0" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FreeModelBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="FreeModel_Changed"/>
+                        <TextBlock x:Name="SourceLabel" Grid.Row="1" Margin="0,10,0,0" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="SourceBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Source_Changed"/>
+                        <TextBlock x:Name="SourceHint" Grid.Row="2" Grid.Column="1" Margin="0,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="InsertLabel" Grid.Row="3" Margin="0,10,0,0" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="InsertBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Insert_Changed"/>
+                        <TextBlock x:Name="LanguageLabel" Grid.Row="4" Margin="0,10,0,0" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="4" Grid.Column="1" x:Name="LanguageBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="Language_Changed"/>
+                        <TextBlock x:Name="FreeModelLabel" Grid.Row="5" Margin="0,10,0,0" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="5" Grid.Column="1" x:Name="FreeModelBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="FreeModel_Changed"/>
                     </Grid>
                     <TextBlock x:Name="FreeModelHint" Margin="170,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                     <Grid Margin="0,10,0,0">

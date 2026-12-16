@@ -50,7 +50,10 @@ public partial class PisarApp : Application
     private static readonly TimeSpan? FreeModelOverride =
         int.TryParse(Environment.GetEnvironmentVariable("PISAR_FREE_MODEL_AFTER"), out int seconds) && seconds > 0 ? TimeSpan.FromSeconds(seconds) : null;
     private KeyboardHook? _hook;
-    private readonly Recorder _recorder = new();
+    private readonly Recorder _micRecorder = new(CaptureSource.Microphone);
+    private readonly Recorder _systemRecorder = new(CaptureSource.SystemAudio);
+    /// <summary>The recorder of the current take (or the most recent one); picked from the audio source setting at the key press.</summary>
+    private Recorder _recorder;
     private OverlayWindow? _overlay;
 
     // Hands-free recording (#13): a quick double press records without holding the key.
@@ -65,6 +68,11 @@ public partial class PisarApp : Application
     private bool _busy;
     /// <summary>Text selected when the key went down (read in the background); a take with a selection is a command on it.</summary>
     private Task<string?>? _selectionAtPress;
+
+    public PisarApp() { _recorder = _micRecorder; }
+
+    private Recorder RecorderFor(CaptureSource source) =>
+        source == CaptureSource.SystemAudio ? _systemRecorder : _micRecorder;
 
     /// <summary>The Brain can work right now: chosen, and set up (downloaded or configured).</summary>
     private bool BrainUsable => _settings.Brain switch
@@ -84,7 +92,7 @@ public partial class PisarApp : Application
         if (args.Length >= 2 && args[0] == "--mic-probe")
             return MicProbe(args[1]);
         if (args.Length >= 2 && args[0] == "--mic-test")
-            return MicTest(args[1]);
+            return MicTest(args[1], args.Length >= 3 && args[2] == "system" ? CaptureSource.SystemAudio : CaptureSource.Microphone);
         if (args.Length >= 3 && args[0] == "--brain-test")
             return BrainTest(args[1], args[2]);
         if (args.Length >= 2 && args[0] == "--brain-download")
@@ -134,16 +142,17 @@ public partial class PisarApp : Application
         return plus > 0 ? info[..plus] : info;
     }
 
-    /// <summary>Diagnostics: records two seconds from the default microphone and writes backend, sample count and peak to a file.</summary>
-    private static int MicTest(string outPath)
+    /// <summary>Diagnostics: records two seconds from the default microphone (or, with "system", the default playback
+    /// device in loopback mode) and writes source, backend, sample count and peak to a file.</summary>
+    private static int MicTest(string outPath, CaptureSource source)
     {
         try
         {
-            var rec = new Recorder();
+            var rec = new Recorder(source);
             rec.StartAsync().GetAwaiter().GetResult();
             Thread.Sleep(2000);
             var samples = rec.StopAsync().GetAwaiter().GetResult();
-            File.WriteAllText(outPath, $"backend={rec.Backend} devices={Recorder.DeviceCount} default={Recorder.DefaultDeviceName()} samples={samples.Length} seconds={samples.Length / (double)Recorder.SampleRate:F2} peak={20 * Math.Log10(Math.Max(rec.TakePeak, 1e-9)):F0}dBFS\n");
+            File.WriteAllText(outPath, $"source={source} backend={rec.Backend} devices={Recorder.DeviceCountFor(source)} default={Recorder.DefaultDeviceNameFor(source)} samples={samples.Length} seconds={samples.Length / (double)Recorder.SampleRate:F2} peak={20 * Math.Log10(Math.Max(rec.TakePeak, 1e-9)):F0}dBFS\n");
             return 0;
         }
         catch (Exception e)
@@ -398,6 +407,7 @@ public partial class PisarApp : Application
     private async void OnStartup(object sender, StartupEventArgs e)
     {
         _settings = Settings.Load();
+        _recorder = RecorderFor(_settings.AudioSource);
         ChosenSpeechModel = _settings.SpeechModel;
         L.Apply(_settings.Language);
         Log.Write($"start v{Version}");
@@ -459,7 +469,8 @@ public partial class PisarApp : Application
         _idleTimer.Tick += (_, _) => FreeIdleModel();
         _idleTimer.Start();
 
-        _recorder.TakeTooLong += () => Dispatcher.BeginInvoke(() => { EndLock(); _ = HandleReleaseAsync(); });
+        foreach (var recorder in new[] { _micRecorder, _systemRecorder })
+            recorder.TakeTooLong += () => Dispatcher.BeginInvoke(() => { EndLock(); _ = HandleReleaseAsync(); });
         SetStatus(null);
         if (JustUpdated)
         {
@@ -559,6 +570,8 @@ public partial class PisarApp : Application
             for (int i = 0; i < 40 && _busy; i++) await Task.Delay(15);
         }
         if (_busy || !_modelReady || _recorder.IsRecording) { _lockPending = false; return; }
+        // The setting may have been changed since the last take; keep this recorder for the whole take.
+        _recorder = RecorderFor(_settings.AudioSource);
         // A model freed while Pisar sat idle loads again now, while the user speaks; the release waits for it.
         if (!_model.IsLoaded) Log.Write("model: loading again for this take");
         _ = _model.GetAsync();
@@ -570,18 +583,27 @@ public partial class PisarApp : Application
         }
         catch (Exception ex)
         {
-            Log.Write($"mic failed: {ex.GetType().Name}: {ex.Message} (devices: {Recorder.DeviceCount})");
-            string why = Recorder.DeviceCount == 0
-                ? L.T("Windows не видит ни одного устройства записи. Подключите микрофон или включите его в Параметрах звука, раздел «Ввод».",
-                      "Windows sees no recording device. Connect a microphone or enable one in Sound settings, Input.")
+            var source = _recorder.Source;
+            var loopback = source == CaptureSource.SystemAudio;
+            Log.Write($"capture({source}) failed: {ex.GetType().Name}: {ex.Message} (devices: {Recorder.DeviceCountFor(source)})");
+            string why = Recorder.DeviceCountFor(source) == 0
+                ? loopback
+                    ? L.T("Windows не видит ни одного устройства воспроизведения. Подключите динамики или наушники и включите их в Параметрах звука, раздел «Вывод».",
+                          "Windows sees no playback device. Connect speakers or headphones and enable them in Sound settings, Output.")
+                    : L.T("Windows не видит ни одного устройства записи. Подключите микрофон или включите его в Параметрах звука, раздел «Ввод».",
+                          "Windows sees no recording device. Connect a microphone or enable one in Sound settings, Input.")
                 : ex is MicrophoneBlockedException
                 ? L.T("Похоже, запись звука запрещает антивирус или корпоративная политика, например Kaspersky («Предотвращение вторжений»). Разрешите Гига Писарю доступ к микрофону в настройках защиты или попросите об этом администратора.",
                       "Recording seems to be blocked by an antivirus or a corporate policy, for example Kaspersky (Intrusion prevention). Allow Giga Pisar to use the microphone in its settings or ask your administrator.")
-                : ex is UnauthorizedAccessException || ex.Message.Contains("0x80070005") || ex.Message.Contains("denied", StringComparison.OrdinalIgnoreCase)
+                : !loopback && (ex is UnauthorizedAccessException || ex.Message.Contains("0x80070005") || ex.Message.Contains("denied", StringComparison.OrdinalIgnoreCase))
                 ? L.T("Windows не даёт доступ к микрофону. Параметры → Конфиденциальность и защита → Микрофон: включите «Доступ к микрофону» и «Разрешить классическим приложениям доступ к микрофону».",
                       "Windows denies microphone access. Settings, Privacy and security, Microphone: turn on microphone access and let desktop apps use the microphone.")
+                : loopback
+                ? L.T($"Не удалось открыть звук компьютера: {ex.Message}", $"Could not open computer audio: {ex.Message}")
                 : L.T($"Не удалось открыть микрофон: {ex.Message}", $"Could not open the microphone: {ex.Message}");
-            _tray?.ShowBalloonTip(8000, L.T("Микрофон недоступен", "Microphone unavailable"), why, Forms.ToolTipIcon.Warning);
+            _tray?.ShowBalloonTip(8000,
+                loopback ? L.T("Звук компьютера недоступен", "Computer audio unavailable") : L.T("Микрофон недоступен", "Microphone unavailable"),
+                why, Forms.ToolTipIcon.Warning);
             _lockPending = false;
             return;
         }
@@ -800,11 +822,22 @@ public partial class PisarApp : Application
             }
             else
             {
-                Hint(silent
-                    ? L.T("Тишина на входе. Проверьте микрофон и его громкость: " + Recorder.DefaultDeviceName(),
-                          "Silence on input. Check the microphone and its level: " + Recorder.DefaultDeviceName())
-                    : L.T("Не разобрал. Попробуйте ещё раз ближе к микрофону.",
-                          "Could not make it out. Try again closer to the microphone."));
+                var source = _recorder.Source;
+                if (source == CaptureSource.SystemAudio)
+                {
+                    Hint(silent
+                        ? L.T("Тишина на входе: компьютер ничего не воспроизводил. Включите звук и проверьте устройство вывода: " + Recorder.DefaultDeviceNameFor(source),
+                              "Silence on input: the computer played nothing. Start playback and check the output device: " + Recorder.DefaultDeviceNameFor(source))
+                        : L.T("Не разобрал. Попробуйте ещё раз.", "Could not make it out. Try again."));
+                }
+                else
+                {
+                    Hint(silent
+                        ? L.T("Тишина на входе. Проверьте микрофон и его громкость: " + Recorder.DefaultDeviceNameFor(source),
+                              "Silence on input. Check the microphone and its level: " + Recorder.DefaultDeviceNameFor(source))
+                        : L.T("Не разобрал. Попробуйте ещё раз ближе к микрофону.",
+                              "Could not make it out. Try again closer to the microphone."));
+                }
             }
         }
         catch (Exception ex)
@@ -1047,6 +1080,14 @@ public partial class PisarApp : Application
         if (LocalBrain.Offered || _settings.Brain == BrainSource.Local) brain.DropDownItems.Add(brainLocal);
         brain.DropDownItems.Add(brainServer);
         menu.Items.Add(brain);
+        var audioSource = new Forms.ToolStripMenuItem(L.T("Источник звука", "Audio source"));
+        var audioMic = new Forms.ToolStripMenuItem(L.T("Микрофон", "Microphone"));
+        var audioSystem = new Forms.ToolStripMenuItem(L.T("Звук компьютера (динамики, телемосты)", "Computer audio (speakers, meetings)"));
+        audioMic.Click += (_, _) => SelectAudioSource(CaptureSource.Microphone);
+        audioSystem.Click += (_, _) => SelectAudioSource(CaptureSource.SystemAudio);
+        audioSource.DropDownItems.Add(audioMic);
+        audioSource.DropDownItems.Add(audioSystem);
+        menu.Items.Add(audioSource);
         var editSel = new Forms.ToolStripMenuItem(L.T("Правка выделенного голосом", "Edit selection by voice")) { CheckOnClick = true };
         editSel.Click += (_, _) => { _settings.BrainOnSelection = editSel.Checked; ApplySettings(); _settingsWindow?.Localize(); };
         menu.Items.Add(editSel);
@@ -1080,6 +1121,8 @@ public partial class PisarApp : Application
                 BrainSource.Server => L.T($"Мозг: в облаке ({host})", $"Brain: in the cloud ({host})"),
                 _ => L.T("Мозг: выключен", "Brain: off"),
             };
+            audioMic.Checked = _settings.AudioSource == CaptureSource.Microphone;
+            audioSystem.Checked = _settings.AudioSource == CaptureSource.SystemAudio;
             editSel.Checked = _settings.BrainOnSelection;
             editSel.Enabled = BrainUsable;
             brainOff.Checked = _settings.Brain == BrainSource.Off;
@@ -1119,6 +1162,14 @@ public partial class PisarApp : Application
         _settingsWindow.Topmost = false;
     }
 
+    private void SelectAudioSource(CaptureSource source)
+    {
+        if (_settings.AudioSource == source) return;
+        _settings.AudioSource = source;
+        ApplySettings();
+        _settingsWindow?.Localize();
+    }
+
     private void ApplySettings()
     {
         _settings.Save();
@@ -1146,7 +1197,8 @@ public partial class PisarApp : Application
         _lifetime.Cancel();
         LocalBrain.Stop();
         _hook?.Dispose();
-        _recorder.Dispose();
+        _micRecorder.Dispose();
+        _systemRecorder.Dispose();
         _overlay?.Close();
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
         _idleTimer.Stop();

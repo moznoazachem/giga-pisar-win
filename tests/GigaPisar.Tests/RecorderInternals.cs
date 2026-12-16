@@ -81,6 +81,8 @@ internal sealed class CaptureHandle(object inner)
 
     public int Gaps => (int)RecorderInternals.CaptureType.GetProperty("Gaps")!.GetValue(Inner)!;
 
+    public string Backend => (string)RecorderInternals.CaptureType.GetProperty("Backend")!.GetValue(Inner)!;
+
     public void WaitUntilRunning()
     {
         try { RecorderInternals.Method(RecorderInternals.CaptureType, "WaitUntilRunning").Invoke(Inner, null); }

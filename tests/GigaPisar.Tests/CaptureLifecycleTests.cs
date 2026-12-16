@@ -13,9 +13,10 @@ public class CaptureLifecycleTests
 
     /// <summary>A recorder in the middle of a take, as StartAsync leaves it once the device is open.</summary>
     private static (Recorder Recorder, FakeWasapiRecorder Fake, CaptureHandle Capture) Recording(
-        Func<int, float>? signal = null, Func<int, AudioClientBufferFlags>? flags = null)
+        Func<int, float>? signal = null, Func<int, AudioClientBufferFlags>? flags = null,
+        CaptureSource source = CaptureSource.Microphone)
     {
-        var recorder = new Recorder();
+        var recorder = new Recorder(source);
         var fake = new FakeWasapiRecorder();
         var capture = RecorderInternals.NewCapture(recorder, fake);
         fake.Start(signal: signal, flags: flags);
@@ -131,6 +132,45 @@ public class CaptureLifecycleTests
         await recorder.StopAsync();
 
         Assert.Equal(exactZeros, RecorderInternals.PrefersDeviceFormat(recorder));
+    }
+
+    [Fact]
+    public async Task LoopbackSilenceDoesNotSwitchToTheDeviceFormat()
+    {
+        // The computer playing nothing is not a broken converter: exact zeros are the honest loopback signal.
+        var (recorder, fake, _) = Recording(source: CaptureSource.SystemAudio);
+        Assert.True(fake.WaitForPackets(110));   // more than a second of digital silence
+        await recorder.StopAsync();
+
+        Assert.False(RecorderInternals.PrefersDeviceFormat(recorder));
+    }
+
+    [Fact]
+    public void CaptureBackendNamesTheSource()
+    {
+        var fake = new FakeWasapiRecorder();
+        var mic = RecorderInternals.NewCapture(new Recorder(CaptureSource.Microphone), fake);
+        var system = RecorderInternals.NewCapture(new Recorder(CaptureSource.SystemAudio), fake);
+
+        Assert.StartsWith("wasapi/", mic.Backend);
+        Assert.StartsWith("wasapi-loopback/", system.Backend);
+        Assert.Equal(CaptureSource.Microphone, new Recorder().Source);
+        Assert.Equal(CaptureSource.SystemAudio, new Recorder(CaptureSource.SystemAudio).Source);
+    }
+
+    [Fact]
+    public async Task LoopbackTakeReturnsItsAudioAndPeak()
+    {
+        var (recorder, fake, _) = Recording(s => 0.5f * MathF.Sin(2 * MathF.PI * 440 * s / 16000), source: CaptureSource.SystemAudio);
+        Assert.True(fake.WaitForPackets(20));
+
+        var samples = await recorder.StopAsync();
+
+        Assert.True(fake.Ended(), "the capture thread is still running");
+        Assert.True(samples.Length >= 20 * 160, $"{samples.Length} samples");
+        Assert.InRange(recorder.TakePeak, 0.49f, 0.51f);
+        Assert.False(RecorderInternals.PrefersDeviceFormat(recorder));
+        Assert.False(recorder.IsRecording);
     }
 
     [Fact]
