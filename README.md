@@ -17,6 +17,19 @@ alternative in Settings.
   other apps do. It compares every key event with the configured key and
   swallows only that key; nothing is stored or logged.
 - Captures the default microphone only while the key is held.
+- **Dictionary** (Settings → Dictionary): replacements for words and terms the
+  model hears wrongly. Left column — what it hears (several variants separated by
+  commas), right column — how to write it. Matching is whole-word and
+  case-insensitive; a space or hyphen inside a variant matches a space, a hyphen
+  or nothing. Replacements run on the recognized text before the Brain and never
+  change the word «Писарь».
+- **Clipboard stays untouched in consoles** when "Keep dictation on the clipboard"
+  is off: Windows Terminal, cmd, PowerShell, WSL, Git Bash and PuTTY get the text
+  typed directly (the buffer no longer "blinks" between the dictation and the
+  previous contents).
+- **Models folder** (Settings → Dictation): choose another disk or folder for the
+  speech model and the local Brain; already downloaded models move there and the
+  app restarts. The folder is not removed by uninstalling.
 - Optional **Brain**, off by default: an AI model edits the dictated text on
   command, as in the macOS app. End a phrase with "Писарь, исправь" (fix it),
   "Писарь, сократи" (shorten), "Писарь, переведи на английский" (translate)
@@ -53,6 +66,22 @@ alternative in Settings.
   tray menu and Settings can change it. Uninstalling removes the model,
   settings and log.
 
+## Portable build (ZIP, no installation)
+
+A portable copy keeps everything next to `GigaPisar.exe` and needs no installer
+or admin rights: put an empty file `portable.flag` into the app folder. Then
+`settings.json`, `model\`, `brain\`, `pisar.log` and `last.wav` live in that
+folder instead of `%APPDATA%` / `%LOCALAPPDATA%`. Extract it to a writable
+folder or a USB stick (not `Program Files`); self-update and "Start when I sign
+in" are disabled in portable mode. Update by replacing the program files while
+keeping `settings.json` and `model\`. Brain API keys stay encrypted with Windows
+DPAPI for the current Windows user, so on another account they are asked for
+again.
+
+Build the archive with `.\portable.ps1` (small; downloads the model on first
+run) or `.\portable.ps1 -IncludeModel` (about 250 MB, the v4 speech model is
+already inside `model\`). The archive is `dist\GigaPisar-Portable-win-x64.zip`.
+
 ## Layout
 
 - `src/Core`: recognition engine: log-mel features, ONNX Runtime sessions,
@@ -60,7 +89,9 @@ alternative in Settings.
   from giga-pisar-cli.
 - `src/App`: tray application (WPF + WinForms tray icon): microphone capture,
   keyboard hook on its own message-loop thread, text insertion, overlay,
-  settings, model download.
+  settings, model download. `WordDictionary.cs` — replacement dictionary;
+  `AppPaths.cs` / `ModelStorage.cs` — portable storage and models folder.
+- `portable.ps1`: builds the portable ZIP (with or without the model).
 - `installer/setup.iss`: Inno Setup script (Russian and English wizard).
 - `tools/make_icon.py`: builds `app.ico` from the macOS iconset.
 - `build.sh`: cross-build from macOS over SSH to a Windows machine
@@ -122,8 +153,9 @@ leaves it. The only network traffic:
   [OpenAI](https://openai.com/policies/privacy-policy/),
   [OpenRouter](https://openrouter.ai/privacy)). The Brain is off by default.
 
-Settings and the log stay in your user profile and are removed by the
-uninstaller.
+Settings, models and the log stay in your user profile and are removed by the
+uninstaller. A portable copy keeps them in its own folder; a models folder on
+another disk is left in place on uninstall.
 
 ## License
 

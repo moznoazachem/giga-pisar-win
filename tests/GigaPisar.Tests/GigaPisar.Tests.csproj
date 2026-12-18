@@ -30,6 +30,10 @@
     <Compile Include="..\..\src\App\Dashes.cs" Link="App\Dashes.cs" />
     <Compile Include="..\..\src\App\Spacing.cs" Link="App\Spacing.cs" />
     <Compile Include="..\..\src\App\EndMark.cs" Link="App\EndMark.cs" />
+    <Compile Include="..\..\src\App\WordDictionary.cs" Link="App\WordDictionary.cs" />
+    <Compile Include="..\..\src\App\AppPaths.cs" Link="App\AppPaths.cs" />
+    <Compile Include="..\..\src\App\ModelStorage.cs" Link="App\ModelStorage.cs" />
+    <Compile Include="..\..\src\App\BrainProviders.cs" Link="App\BrainProviders.cs" />
   </ItemGroup>
 
 </Project>

@@ -2,6 +2,8 @@
 // (Dictation, Brain, About), the chosen section on the right. Every change is
 // applied and saved immediately, the server Brain included.
 
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,28 +17,39 @@ public partial class SettingsWindow : Window
     private readonly Action _apply;
     private readonly Action _unpin;
     private readonly Func<BrainSource, Task> _selectBrain;
+    private readonly Func<bool, Task>? _changeModelsDir;
+    private readonly ObservableCollection<DictionaryRow> _dictRows = new();
     private bool _loading = true;
     /// <summary>Last open section, kept while Pisar runs.</summary>
     private static int _lastPage;
 
-    public enum Page { Dictation, Brain, Edit, About }
+    public enum Page { Dictation, Dictionary, Brain, Edit, About }
 
     private readonly Func<Core.SpeechModel?>? _speechModelInUse;
     private readonly Func<Core.SpeechModel, Task>? _selectSpeechModel;
 
     public SettingsWindow(Settings settings, Action apply, Action unpin, Func<BrainSource, Task> selectBrain,
-        Func<Core.SpeechModel?>? speechModelInUse = null, Func<Core.SpeechModel, Task>? selectSpeechModel = null)
+        Func<Core.SpeechModel?>? speechModelInUse = null, Func<Core.SpeechModel, Task>? selectSpeechModel = null,
+        Func<bool, Task>? changeModelsDir = null)
     {
         _speechModelInUse = speechModelInUse;
         _selectSpeechModel = selectSpeechModel;
+        _changeModelsDir = changeModelsDir;
         _settings = settings;
         _apply = apply;
         _unpin = unpin;
         _selectBrain = selectBrain;
         InitializeComponent();
         ServerPanel.Saved += UpdateBrainTexts;   // the panel has already applied and saved
+        Closing += (_, _) =>
+        {
+            // A cell still being edited when the window closes must reach the dictionary too.
+            DictionaryGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+            DictionaryGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            SaveDictionaryFromGrid();
+        };
         Localize();
-        Nav.SelectedIndex = _lastPage;
+        Nav.SelectedIndex = Math.Clamp(_lastPage, 0, 4);
     }
 
     public void ShowPage(Page page) => Nav.SelectedIndex = (int)page;
@@ -48,11 +61,12 @@ public partial class SettingsWindow : Window
     {
         if (Nav.SelectedIndex < 0) { Nav.SelectedIndex = _lastPage; return; }
         _lastPage = Nav.SelectedIndex;
-        DictationPage.Visibility = _lastPage == 0 ? Visibility.Visible : Visibility.Collapsed;
-        BrainPage.Visibility = _lastPage == 1 ? Visibility.Visible : Visibility.Collapsed;
-        EditPage.Visibility = _lastPage == 2 ? Visibility.Visible : Visibility.Collapsed;
-        AboutPage.Visibility = _lastPage == 3 ? Visibility.Visible : Visibility.Collapsed;
-        if (_lastPage == 1 && _settings.Brain == BrainSource.Server) ServerPanel.FocusKey();
+        DictationPage.Visibility = _lastPage == (int)Page.Dictation ? Visibility.Visible : Visibility.Collapsed;
+        DictionaryPage.Visibility = _lastPage == (int)Page.Dictionary ? Visibility.Visible : Visibility.Collapsed;
+        BrainPage.Visibility = _lastPage == (int)Page.Brain ? Visibility.Visible : Visibility.Collapsed;
+        EditPage.Visibility = _lastPage == (int)Page.Edit ? Visibility.Visible : Visibility.Collapsed;
+        AboutPage.Visibility = _lastPage == (int)Page.About ? Visibility.Visible : Visibility.Collapsed;
+        if (_lastPage == (int)Page.Brain && _settings.Brain == BrainSource.Server) ServerPanel.FocusKey();
     }
 
     /// <summary>Fills every text in the current UI language; called again when the language changes.</summary>
@@ -61,6 +75,7 @@ public partial class SettingsWindow : Window
         _loading = true;
         Title = L.T("Гига Писарь: настройки", "Giga Pisar: settings");
         NavDictation.Text = L.T("Диктовка", "Dictation");
+        NavDictionary.Text = L.T("Словарь", "Dictionary");
         NavBrain.Text = L.T("Мозг", "Brain");
         NavEdit.Text = L.T("Правка выделенного", "Edit selection");
         NavAbout.Text = L.T("О программе", "About");
@@ -101,6 +116,18 @@ public partial class SettingsWindow : Window
                                  "The speech model takes about 400 MB of memory. Once freed, it loads again at the key press, while you speak. "
                                  + "By default it is freed after 30 idle minutes on a computer with 8 GB of memory or less.");
 
+        ModelsDirPanel.Visibility = AppPaths.IsPortable ? Visibility.Collapsed : Visibility.Visible;
+        ModelsDirLabel.Text = L.T("Папка для моделей", "Models folder");
+        ModelsDirPath.Text = Settings.ModelsRoot;
+        ModelsDirPath.ToolTip = Settings.ModelsRoot;
+        ModelsDirButton.Content = L.T("Выбрать…", "Choose…");
+        ModelsDirButton.IsEnabled = _changeModelsDir != null;
+        ModelsDirResetButton.Content = L.T("Сбросить", "Reset");
+        ModelsDirResetButton.IsEnabled = _changeModelsDir != null;
+        ModelsDirResetButton.Visibility = _settings.ModelsDir != null ? Visibility.Visible : Visibility.Collapsed;
+        ModelsDirHint.Text = L.T("Куда Писарь скачивает модель распознавания (200 МБ) и Мозг (2 ГБ). Уже скачанные модели переедут в выбранную папку, после чего Писарь перезапустится. Папку на другом диске удаление программы не тронет.",
+                                 "Where Pisar downloads the speech model (200 MB) and the Brain (2 GB). Models already downloaded move to the chosen folder, then Pisar restarts. A folder on another drive is not removed when the app is uninstalled.");
+
         RefreshSpeechModel();
 
         OverlayBox.Content = L.T("Показывать плашку с волной во время записи", "Show the wave panel while recording");
@@ -128,6 +155,8 @@ public partial class SettingsWindow : Window
                                          "The text is inserted as usual and stays on the clipboard as an ordinary copy. Handy for remote desktops. For VirtualBox, VMware and Hyper-V windows Pisar does this anyway.");
         KeepOnClipboardBox.IsChecked = _settings.KeepOnClipboard;
         AutostartBox.Content = L.T("Запускать при входе в Windows", "Start when I sign in to Windows");
+        AutostartBox.Visibility = Autostart.Supported ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesBox.Visibility = AppPaths.IsPortable ? Visibility.Collapsed : Visibility.Visible;
         KeepBox.Content = L.T("Сохранять последнюю запись для разбора ошибок", "Keep the last recording for troubleshooting");
         OverlayBox.IsChecked = _settings.ShowOverlay;
         OverlayBox.ToolTip = L.T("Плашку можно перетащить мышью, пока она видна: она запомнит место.",
@@ -180,9 +209,14 @@ public partial class SettingsWindow : Window
         PromptBox.Text = _settings.EffectiveCleanupPrompt;
         UpdateBrainTexts();
 
+        LocalizeDictionary();
+
         AboutHeading.Text = L.T("О программе", "About");
         About.Text = L.T($"Гига Писарь {PisarApp.Version}. Распознавание идёт на вашем компьютере моделью GigaAM от Сбера, звук никуда не отправляется.",
-                         $"Giga Pisar {PisarApp.Version}. Speech is recognized on your computer by Sber's GigaAM model; audio never leaves it.");
+                         $"Giga Pisar {PisarApp.Version}. Speech is recognized on your computer by Sber's GigaAM model; audio never leaves it.")
+            + (AppPaths.IsPortable
+                ? L.T(" Портативная версия: настройки, модель и журнал лежат в папке программы.", " Portable build: settings, models and the log live in the app folder.")
+                : "");
         ModelPath.Text = L.T("Модель: ", "Model: ") + Settings.ModelDir;
         CodeLink.Text = L.T("исходный код", "source code");
         MicLine.Text = L.T("Микрофон: ", "Microphone: ") + Recorder.DefaultDeviceName();
@@ -404,6 +438,105 @@ public partial class SettingsWindow : Window
         Localize();
     }
 
+
+    // ── dictionary (#18, #24) ───────────────────────────────────
+
+    private void LocalizeDictionary()
+    {
+        DictionaryHeading.Text = L.T("Словарь", "Dictionary");
+        DictionaryIntro.Text = L.T("Замены для слов и терминов, которые Писарь слышит неправильно: слева — как слышится (несколько вариантов через запятую), справа — как писать. Замены применяются к распознанному тексту до Мозга и срабатывают только для целых слов, без учёта регистра.",
+                                   "Replacements for words and terms Pisar hears wrongly: left — what it hears (variants separated by commas), right — how to write it. Replacements run on the recognized text before the Brain and match whole words only, case-insensitively.");
+        DictionaryGrid.Columns[0].Header = L.T("Слышится (варианты через запятую)", "Heard (variants separated by commas)");
+        DictionaryGrid.Columns[1].Header = L.T("Писать", "Write as");
+        DictionaryAddButton.Content = L.T("Добавить", "Add");
+        DictionaryRemoveButton.Content = L.T("Удалить", "Remove");
+        DictionaryClearButton.Content = L.T("Очистить", "Clear");
+        DictionaryHint.Text = L.T("Пример: «гига чат, гигачат» → «GigaChat»; «опен эй ай, open ai» → «OpenAI». Пробел или дефис внутри варианта совпадает с пробелом, дефисом или их отсутствием. Слово «Писарь» словарь не меняет.",
+                                  "Example: “гига чат, гигачат” → “GigaChat”; “опен эй ай, open ai” → “OpenAI”. A space or hyphen inside a variant matches a space, a hyphen or nothing at all. The word “Pisar” is never changed by the dictionary.");
+        DictionaryProblem.Text = "";
+        _dictRows.Clear();
+        foreach (var rule in _settings.DictionaryRules)
+            _dictRows.Add(new DictionaryRow
+            {
+                Heard = WordDictionary.FormatVariants(rule.Variants ?? new()),
+                Write = rule.Replacement ?? "",
+                Note = rule.Note,
+            });
+        DictionaryGrid.ItemsSource = null;
+        DictionaryGrid.ItemsSource = _dictRows;
+    }
+
+    private void DictionaryGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+    {
+        if (_loading) return;
+        // Let the binding write the edited cell first, then validate and save.
+        Dispatcher.BeginInvoke(new Action(SaveDictionaryFromGrid), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void SaveDictionaryFromGrid()
+    {
+        if (_loading) return;
+        var rules = new List<DictionaryRule>();
+        foreach (var row in _dictRows)
+        {
+            var variants = WordDictionary.SplitVariants(row.Heard);
+            var write = (row.Write ?? "").Trim();
+            if (variants.Count == 0 && write.Length == 0 && string.IsNullOrWhiteSpace(row.Note)) continue;
+            rules.Add(new DictionaryRule { Variants = variants, Replacement = write, Note = row.Note });
+        }
+        var problem = WordDictionary.Validate(rules);
+        if (problem != null)
+        {
+            DictionaryProblem.Text = L.T("Не сохранено: ", "Not saved: ") + problem;
+            return;
+        }
+        DictionaryProblem.Text = "";
+        _settings.DictionaryRules = rules;
+        _apply();
+    }
+
+    private void DictionaryAdd_Click(object sender, RoutedEventArgs e)
+    {
+        var row = new DictionaryRow();
+        _dictRows.Add(row);
+        DictionaryGrid.SelectedItem = row;
+        DictionaryGrid.ScrollIntoView(row);
+        DictionaryGrid.CurrentCell = new DataGridCellInfo(row, DictionaryGrid.Columns[0]);
+        DictionaryGrid.BeginEdit();
+    }
+
+    private void DictionaryRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (DictionaryGrid.SelectedItem is not DictionaryRow row) return;
+        DictionaryGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        DictionaryGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        _dictRows.Remove(row);
+        SaveDictionaryFromGrid();
+    }
+
+    private void DictionaryClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dictRows.Count == 0) return;
+        var answer = MessageBox.Show(L.T("Удалить все правила словаря?", "Delete all dictionary rules?"),
+            L.T("Словарь", "Dictionary"), MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        DictionaryGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        DictionaryGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        _dictRows.Clear();
+        SaveDictionaryFromGrid();
+    }
+
+    // ── models folder (#14) ─────────────────────────────────────
+
+    private async void ModelsDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (_changeModelsDir != null) await _changeModelsDir(false);
+    }
+
+    private async void ModelsDirReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_changeModelsDir != null) await _changeModelsDir(true);
+    }
 
     private void Link_Click(object sender, RequestNavigateEventArgs e)
     {

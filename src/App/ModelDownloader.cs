@@ -29,13 +29,17 @@ public static class ModelDownloader
 
     public static async Task DownloadAsync(Core.SpeechModel model, string targetDir, IProgress<Progress> progress, CancellationToken ct)
     {
-        Directory.CreateDirectory(Settings.LocalDataDir);
-        var archive = Path.Combine(Settings.LocalDataDir, "model.tar.gz.part");
-        var temp = targetDir + ".tmp";
+        // The archive lives on the same volume as the models: moving unpacked files across
+        // drives would fail, and the free-space check has to look at the chosen disk (#14).
+        var target = Path.GetFullPath(targetDir);
+        var archiveDir = Path.GetDirectoryName(target) ?? Settings.ModelsRoot;
+        Directory.CreateDirectory(archiveDir);
+        var archive = Path.Combine(archiveDir, "model.tar.gz.part");
+        var temp = target + ".tmp";
 
         try
         {
-            var free = new DriveInfo(Path.GetPathRoot(Settings.LocalDataDir)!).AvailableFreeSpace;
+            var free = ModelStorage.AvailableFreeBytes(target);
             if (free < RequiredFreeBytes)
                 throw new ModelDownloadException(DownloadFailure.NoSpace, $"only {free >> 20} MB free");
 
