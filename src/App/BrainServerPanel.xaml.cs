@@ -184,14 +184,14 @@ public partial class BrainServerPanel : UserControl
         Status.Text = L.T("Проверяю ключ и загружаю модели…", "Checking the key and loading models…");
         try
         {
-            var models = BrainProviders.ChatModels(await SpeechCleanup.GetModelsAsync(Endpoint, KeyBox.Password, cts.Token))
+            var models = BrainProviders.UsableModels(p, BrainProviders.ChatModels(await SpeechCleanup.GetModelsAsync(Endpoint, KeyBox.Password, cts.Token)))
                 .Distinct().OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
             if (cts.IsCancellationRequested) return;
             var typed = ModelBox.Text.Trim();
             _init = true;
             ModelBox.Items.Clear();
             foreach (var m in models) ModelBox.Items.Add(m);
-            ModelBox.Text = pickDefault || typed.Length == 0 ? BrainProviders.PickDefault(p, models) ?? "" : typed;
+            ModelBox.Text = BrainProviders.PickModelAfterLoad(p, typed, models, pickDefault);
             _init = false;
             if (TrySave()) await ProbeAsync(cts.Token);
         }

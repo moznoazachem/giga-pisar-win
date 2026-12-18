@@ -47,7 +47,7 @@ public static class LocalBrain
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan DownloadIdleTimeout = TimeSpan.FromSeconds(60);
 
-    public static string Dir => Path.Combine(Settings.LocalDataDir, "brain");
+    public static string Dir => Settings.BrainDir;
     private static string EngineDir => Path.Combine(Dir, "engine-" + EngineTag);
     private static string ServerExe => Path.Combine(EngineDir, "llama-server.exe");
     public static string ModelPath => Path.Combine(Dir, ModelFile);
@@ -77,7 +77,7 @@ public static class LocalBrain
         Directory.CreateDirectory(Dir);
         long need = ModelBytes + (200L << 20);
         if (File.Exists(ModelPath + ".part")) need -= new FileInfo(ModelPath + ".part").Length;
-        var free = new DriveInfo(Path.GetPathRoot(Dir)!).AvailableFreeSpace;
+        var free = ModelStorage.AvailableFreeBytes(Dir);
         if (free < need)
             throw new ModelDownloadException(DownloadFailure.NoSpace, $"only {free >> 20} MB free, need {need >> 20}");
 

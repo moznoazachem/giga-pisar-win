@@ -10,6 +10,7 @@
 // because WPF's Clipboard requires STA.
 
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -55,6 +56,29 @@ public static class TextInserter
         }
     }
 
+    // Console hosts: Windows Terminal, conhost (cmd, PowerShell, WSL), mintty (Git Bash), PuTTY.
+    private static readonly string[] TerminalClasses =
+        ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY", "VirtualConsoleClass"];
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
+
+    private static bool ForegroundIsTerminal()
+    {
+        try
+        {
+            var fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            var name = new StringBuilder(128);
+            GetClassName(fg, name, name.Capacity);
+            return TerminalClasses.Contains(name.ToString());
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <param name="spaceFirst">Press Space before pasting: the caret is known to stand right after a word (#19).</param>
     public static InsertResult Insert(string text, InsertMode mode, CancellationToken cancellationToken = default,
         bool spaceFirst = false)
@@ -62,7 +86,16 @@ public static class TextInserter
         if (string.IsNullOrEmpty(text)) return InsertResult.Done;
         bool vm = ForegroundIsVirtualMachine();
         if (vm) Log.Write("insert: virtual machine window, pasting a plain copy");
-        if (mode != InsertMode.Paste && !vm) return Type(spaceFirst ? " " + text : text);
+        // In console windows the clipboard is left alone (#21): pasting sits in the clipboard
+        // for a moment and then the old contents come back, which in a terminal looks like the
+        // buffer "blinking" between the dictation and what was copied before. Typing goes
+        // straight to the terminal instead; KeepOnClipboard still means paste and keep.
+        bool console = !vm && ForegroundIsTerminal();
+        if (!vm && (mode != InsertMode.Paste || (console && !KeepOnClipboard)))
+        {
+            if (console && mode == InsertMode.Paste) Log.Write("insert: console window, typing without clipboard");
+            return Type(spaceFirst ? " " + text : text);
+        }
         // Typed, not pasted with the text: some apps trim the edges of a pasted fragment.
         // A blocked window is reported by the paste itself, with the text already on the clipboard.
         if (spaceFirst && !vm

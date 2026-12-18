@@ -9,6 +9,8 @@ namespace GigaPisar.App;
 public sealed record BrainProvider(string Id, string Name, string BaseUrl, string[] PreferredModels, string KeysUrl)
 {
     public bool IsCustom => BaseUrl.Length == 0;
+    /// <summary>Model ids (or prefixes like "gemini-2.5") a service no longer offers to new keys; hidden from the list (#9).</summary>
+    public string[] RetiredModels { get; init; } = [];
 }
 
 public static partial class BrainProviders
@@ -22,7 +24,11 @@ public static partial class BrainProviders
     public static readonly BrainProvider Groq = new("groq", "Groq", "https://api.groq.com/openai/v1",
         ["llama-3.3-70b-versatile"], "https://console.groq.com/keys");
     public static readonly BrainProvider Gemini = new("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-        ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"], "https://aistudio.google.com/apikey");
+        ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"], "https://aistudio.google.com/apikey")
+    {
+        // Gemini 2.5 / 2.0 answer 404 for new keys: asking for them just produces an error in the log (#9).
+        RetiredModels = ["gemini-2.5", "gemini-2.0"],
+    };
     public static readonly BrainProvider Anthropic = new("anthropic", "Anthropic (Claude)", "https://api.anthropic.com/v1",
         ["claude-haiku-4-5"], "https://console.anthropic.com/settings/keys");
     public static readonly BrainProvider ZAi = new("zai", "Z.ai (GLM)", "https://api.z.ai/api/paas/v4",
@@ -76,5 +82,22 @@ public static partial class BrainProviders
             if (hit != null) return hit;
         }
         return models.Count > 0 ? models[0] : p.PreferredModels.FirstOrDefault();
+    }
+
+    /// <summary>Drops models that are no longer offered to new keys, so the list and saved choice move on.</summary>
+    public static IEnumerable<string> UsableModels(BrainProvider p, IEnumerable<string> models) =>
+        models.Where(m => !p.RetiredModels.Any(r =>
+            m.Equals(r, StringComparison.OrdinalIgnoreCase) || m.StartsWith(r + "-", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Which model to keep after the server's list arrived. A saved model that the service no
+    /// longer offers (an old default like gemini-2.5-flash) is replaced by a current one instead
+    /// of being sent again and failing with 404 (#9).
+    /// </summary>
+    public static string PickModelAfterLoad(BrainProvider p, string? typed, IReadOnlyList<string> models, bool pickDefault)
+    {
+        typed = (typed ?? "").Trim();
+        bool kept = !pickDefault && typed.Length > 0 && models.Any(m => m.Equals(typed, StringComparison.OrdinalIgnoreCase));
+        return kept ? models.First(m => m.Equals(typed, StringComparison.OrdinalIgnoreCase)) : PickDefault(p, models) ?? "";
     }
 }

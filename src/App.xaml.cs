@@ -65,6 +65,8 @@ public partial class PisarApp : Application
     private bool _busy;
     /// <summary>Text selected when the key went down (read in the background); a take with a selection is a command on it.</summary>
     private Task<string?>? _selectionAtPress;
+    /// <summary>Replacement dictionary compiled from Settings; applied to the raw transcript before the Brain.</summary>
+    private WordDictionary.Compiled _wordDictionary = WordDictionary.Compile(Array.Empty<DictionaryRule>());
 
     /// <summary>The Brain can work right now: chosen, and set up (downloaded or configured).</summary>
     private bool BrainUsable => _settings.Brain switch
@@ -100,6 +102,16 @@ public partial class PisarApp : Application
         }
         if (args.Length >= 3 && args[0] == "--shot")
             return WindowShot(args[1], args[2], args.Length >= 4 ? args[3] : "ru", args.Length >= 5 ? args[4] : null);
+        if (args.Length >= 2 && args[0] == "--storage-info")
+        {
+            // Diagnostics: where this copy keeps settings, models and logs (portable or installed).
+            var current = Settings.Load();
+            Settings.UseModelsDir(current.ModelsDir);
+            File.WriteAllText(args[1],
+                $"portable={AppPaths.IsPortable}\nbase={AppPaths.BaseDir}\nappData={AppPaths.AppDataDir}\nlocalData={AppPaths.LocalDataDir}\n" +
+                $"settings={Settings.SettingsPath}\nmodelsRoot={Settings.ModelsRoot}\nmodel={Settings.ModelDir}\n");
+            return 0;
+        }
         JustUpdated = args.Length >= 1 && args[0] == "--updated";
 
         _instanceMutex = new Mutex(true, "GigaPisar.SingleInstance", out bool first);
@@ -273,7 +285,7 @@ public partial class PisarApp : Application
                 CleanupModel = "deepseek-flash",
             };
             var sw = new SettingsWindow(s, () => { }, () => { }, _ => Task.CompletedTask, () => Core.SpeechModel.V3, _ => Task.CompletedTask);   // as an updated install sees it
-            sw.ShowPage(kind switch { "brain" or "server" => SettingsWindow.Page.Brain, "about" => SettingsWindow.Page.About, "edit" => SettingsWindow.Page.Edit, _ => SettingsWindow.Page.Dictation });
+            sw.ShowPage(kind switch { "dictionary" => SettingsWindow.Page.Dictionary, "brain" or "server" => SettingsWindow.Page.Brain, "about" => SettingsWindow.Page.About, "edit" => SettingsWindow.Page.Edit, _ => SettingsWindow.Page.Dictation });
             Window w = kind == "offer" ? new OfferWindow(Core.SpeechModel.V4) : sw;
             w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             w.Topmost = true;
@@ -398,6 +410,8 @@ public partial class PisarApp : Application
     private async void OnStartup(object sender, StartupEventArgs e)
     {
         _settings = Settings.Load();
+        Settings.UseModelsDir(_settings.ModelsDir);
+        _wordDictionary = WordDictionary.Compile(_settings.DictionaryRules);
         ChosenSpeechModel = _settings.SpeechModel;
         L.Apply(_settings.Language);
         Log.Write($"start v{Version}");
@@ -467,7 +481,7 @@ public partial class PisarApp : Application
             _tray.ShowBalloonTip(6000, L.T($"Гига Писарь обновлён до {Version}", $"Giga Pisar updated to {Version}"),
                 L.T("Всё готово, можно диктовать.", "All set, dictate away."), Forms.ToolTipIcon.None);
         }
-        _ = UpdateLoopAsync();
+        if (!AppPaths.IsPortable) _ = UpdateLoopAsync();
         if (!_settings.FirstRunDone)
         {
             _settings.FirstRunDone = true;
@@ -484,6 +498,7 @@ public partial class PisarApp : Application
 
     private async Task UpdateLoopAsync()
     {
+        if (AppPaths.IsPortable) return;
         try
         {
             await Task.Delay(Updater.FirstCheckDelay, _lifetime.Token);
@@ -498,6 +513,15 @@ public partial class PisarApp : Application
 
     private async Task CheckForUpdatesAsync(bool silent)
     {
+        if (AppPaths.IsPortable)
+        {
+            if (!silent)
+                _tray?.ShowBalloonTip(8000, L.T("Гига Писарь", "Giga Pisar"),
+                    L.T("Это портативная версия: она не устанавливается и не обновляется сама. Скачайте новый архив и замените папку программы, сохранив settings.json.",
+                        "This is the portable build: it does not install or update itself. Download the new archive and replace the app folder, keeping settings.json."),
+                    Forms.ToolTipIcon.None);
+            return;
+        }
         if (_updateWindow != null) { if (!silent) _updateWindow.BringBack(); return; }
         UpdateInfo? info;
         try { info = await Updater.CheckAsync(_lifetime.Token); }
@@ -712,6 +736,8 @@ public partial class PisarApp : Application
                 }
                 text = Dashes.Removed(await Task.Run(() => model.Transcribe(samples, Recorder.SampleRate)));
                 if (_settings.DropHesitations) text = Hesitations.Removed(text);
+                // The person's dictionary fixes names and terms before the Brain reads the text.
+                if (text.Length > 0) text = _wordDictionary.Apply(text);
                 if (Brain.CancelledBody(text) is { } kept)
                 {
                     // Said "Писарь, отмена": paste nothing, but keep the words for "Copy last dictation".
@@ -1050,7 +1076,7 @@ public partial class PisarApp : Application
         var editSel = new Forms.ToolStripMenuItem(L.T("Правка выделенного голосом", "Edit selection by voice")) { CheckOnClick = true };
         editSel.Click += (_, _) => { _settings.BrainOnSelection = editSel.Checked; ApplySettings(); _settingsWindow?.Localize(); };
         menu.Items.Add(editSel);
-        var autostart = new Forms.ToolStripMenuItem(L.T("Запускать при входе в Windows", "Start when I sign in")) { CheckOnClick = true };
+        var autostart = new Forms.ToolStripMenuItem(L.T("Запускать при входе в Windows", "Start when I sign in")) { CheckOnClick = true, Visible = Autostart.Supported };
         autostart.Click += (_, _) => Autostart.Set(autostart.Checked);
         menu.Items.Add(autostart);
 
@@ -1108,7 +1134,7 @@ public partial class PisarApp : Application
         if (_settingsWindow == null)
         {
             _settingsWindow = new SettingsWindow(_settings, ApplySettings, () => { _overlay?.Unpin(); _settings.OverlayX = null; _settings.OverlayY = null; _settings.Save(); }, SelectBrainAsync,
-                SpeechModelInUse, SelectSpeechModelAsync);
+                SpeechModelInUse, SelectSpeechModelAsync, ChangeModelsDirAsync);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         }
         _settingsWindow.Show();
@@ -1119,9 +1145,77 @@ public partial class PisarApp : Application
         _settingsWindow.Topmost = false;
     }
 
+    /// <summary>
+    /// Settings → Dictation → Models folder (#14): picks another folder for the speech model and
+    /// the local Brain, moves what is already downloaded there and restarts the app.
+    /// </summary>
+    private async Task ChangeModelsDirAsync(bool reset)
+    {
+        string oldRoot = Settings.ModelsRoot;
+        string? picked = null;
+        if (!reset)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = L.T("Папка для моделей", "Models folder"),
+                InitialDirectory = Directory.Exists(oldRoot) ? oldRoot : Settings.LocalDataDir,
+                Multiselect = false,
+            };
+            if (dialog.ShowDialog() != true) return;
+            picked = Path.GetFullPath(dialog.FolderName);
+        }
+        string newRoot = picked ?? Path.GetFullPath(Settings.DefaultModelsRoot);
+        if (string.Equals(Path.GetFullPath(oldRoot), newRoot, StringComparison.OrdinalIgnoreCase)) return;
+        string? stored = reset || string.Equals(newRoot, Path.GetFullPath(Settings.DefaultModelsRoot), StringComparison.OrdinalIgnoreCase)
+            ? null : newRoot;
+        var answer = MessageBox.Show(
+            L.T($"Перенести уже скачанные модели в папку:\n{newRoot}\n\nПисарь перезапустится. Если в выбранной папке уже есть model или brain, они останутся как есть.",
+                $"Move already downloaded models to:\n{newRoot}\n\nGiga Pisar will restart. If the chosen folder already has model or brain, they will be kept as is."),
+            L.T("Папка для моделей", "Models folder"), MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+            await Task.Run(() => ModelStorage.MoveModels(oldRoot, newRoot));
+            _settings.ModelsDir = stored;
+            Settings.UseModelsDir(stored);
+            _settings.Save();
+            Log.Write($"models folder: {oldRoot} -> {newRoot}");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"models folder move failed: {ex.Message}");
+            MessageBox.Show(L.T($"Не получилось перенести модели: {ex.Message}\n\nПапка не изменена.",
+                                $"Could not move the models: {ex.Message}\n\nThe folder is unchanged."),
+                L.T("Папка для моделей", "Models folder"), MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        finally
+        {
+            System.Windows.Input.Mouse.OverrideCursor = null;
+        }
+        Restart();
+    }
+
+    /// <summary>Closes this instance and starts the executable again with fresh paths (a mutex is held until exit).</summary>
+    private void Restart()
+    {
+        try { _instanceMutex?.ReleaseMutex(); } catch { }
+        try { _instanceMutex?.Dispose(); } catch { }
+        _instanceMutex = null;
+        Quit();
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Write($"restart failed: {ex.Message}"); }
+    }
+
     private void ApplySettings()
     {
         _settings.Save();
+        _wordDictionary = WordDictionary.Compile(_settings.DictionaryRules);
         if (_hook != null) _hook.HotkeyVk = _settings.HotkeyVk;
         if (!_settings.ShowOverlay) _overlay?.HideNow();
 

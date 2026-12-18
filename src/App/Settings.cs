@@ -15,6 +15,11 @@ public sealed class Settings
 
     /// <summary>Virtual-key code of the push-to-talk key. Default: right Ctrl.</summary>
     public int HotkeyVk { get; set; } = 0xA3;
+    /// <summary>Optional folder for downloaded models (speech model and Brain); null keeps them in the data folder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelsDir { get; set; }
+    /// <summary>Replacement dictionary: what recognition hears → how it should be written (#18, #24).</summary>
+    public List<DictionaryRule> DictionaryRules { get; set; } = new();
     public InsertMode InsertMode { get; set; } = InsertMode.Paste;
     public bool ShowOverlay { get; set; } = true;
     public bool KeepLastRecording { get; set; } = false;
@@ -128,14 +133,33 @@ public sealed class Settings
     /// <summary>8 GB of memory or less (such a computer reports a little under 8 GiB).</summary>
     public static bool SmallMemory { get; } = LocalBrain.Memory().total is > 0 and <= (8UL << 30) + (512UL << 20);
 
-    public static string AppDataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GigaPisar");
-    public static string LocalDataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GigaPisar");
-    public static string ModelDir => Path.Combine(LocalDataDir, "model");
-    public static string SettingsPath => Path.Combine(AppDataDir, "settings.json");
-    public static string LogPath => Path.Combine(LocalDataDir, "pisar.log");
-    public static string LastTakePath => Path.Combine(LocalDataDir, "last.wav");
+    public static string AppDataDir => AppPaths.AppDataDir;
+    public static string LocalDataDir => AppPaths.LocalDataDir;
+    public static string SettingsPath => AppPaths.SettingsPath;
+    public static string LogPath => AppPaths.LogPath;
+    public static string LastTakePath => AppPaths.LastTakePath;
+
+    /// <summary>Where the speech model and the local Brain are kept: a chosen folder or next to the
+    /// rest of the data (the exe folder in portable mode). Applied at startup by UseModelsDir.</summary>
+    private static volatile string? _modelsRoot;
+
+    public static string DefaultModelsRoot => LocalDataDir;
+    public static string ModelsRoot => _modelsRoot ?? LocalDataDir;
+    public static string ModelDir => Path.Combine(ModelsRoot, "model");
+    public static string BrainDir => Path.Combine(ModelsRoot, "brain");
+
+    /// <summary>Sets the folder for models for this run; null/blank means the default.</summary>
+    public static void UseModelsDir(string? path)
+    {
+        try
+        {
+            _modelsRoot = string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path.Trim());
+        }
+        catch (Exception)
+        {
+            _modelsRoot = null;
+        }
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -153,6 +177,8 @@ public sealed class Settings
             if (File.Exists(SettingsPath))
             {
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath), JsonOptions) ?? new Settings();
+                s.DictionaryRules ??= new();
+                s.ProviderKeys ??= new();
                 // Up to 1.0.6 there was one key for everything: it belongs to the service that was set up.
                 if (s.ProviderKeys.Count == 0 && s.CleanupApiKey.Length > 0)
                 {

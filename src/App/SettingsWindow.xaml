@@ -28,6 +28,12 @@
             </ListBoxItem>
             <ListBoxItem>
                 <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="NavDictionary" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem>
+                <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#xEA80;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center"/>
                     <TextBlock x:Name="NavBrain" Margin="12,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
@@ -74,6 +80,21 @@
                         <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FreeModelBox" Margin="0,10,0,0" MinWidth="230" HorizontalAlignment="Left" SelectionChanged="FreeModel_Changed"/>
                     </Grid>
                     <TextBlock x:Name="FreeModelHint" Margin="170,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="ModelsDirPanel" Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ModelsDirLabel" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <TextBlock x:Name="ModelsDirPath" VerticalAlignment="Center" MaxWidth="280" TextTrimming="CharacterEllipsis"/>
+                                <Button x:Name="ModelsDirButton" Margin="10,0,0,0" Padding="10,3" Click="ModelsDir_Click"/>
+                                <Button x:Name="ModelsDirResetButton" Margin="6,0,0,0" Padding="10,3" Click="ModelsDirReset_Click"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="ModelsDirHint" Margin="170,4,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                    </StackPanel>
                     <Grid Margin="0,10,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170"/>
@@ -105,6 +126,28 @@
                     <CheckBox x:Name="AutostartBox" Margin="0,10,0,0" Click="Autostart_Click"/>
                     <CheckBox x:Name="UpdatesBox" Margin="0,10,0,0" Click="Updates_Click"/>
                     <CheckBox x:Name="KeepBox" Margin="0,10,0,0" Click="Keep_Click"/>
+                </StackPanel>
+
+                <!-- Replacement dictionary -->
+                <StackPanel x:Name="DictionaryPage" Visibility="Collapsed">
+                    <TextBlock x:Name="DictionaryHeading" FontSize="20" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="DictionaryIntro" Margin="0,4,0,12" Opacity="0.75" TextWrapping="Wrap"/>
+                    <DataGrid x:Name="DictionaryGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                              CanUserReorderColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0" MinHeight="180" MaxHeight="320"
+                              CellEditEnding="DictionaryGrid_CellEditEnding">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Binding="{Binding Heard, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                            <DataGridTextColumn Binding="{Binding Write, UpdateSourceTrigger=PropertyChanged}" Width="180"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button x:Name="DictionaryAddButton" Padding="10,3" Click="DictionaryAdd_Click"/>
+                        <Button x:Name="DictionaryRemoveButton" Margin="8,0,0,0" Padding="10,3" Click="DictionaryRemove_Click"/>
+                        <Button x:Name="DictionaryClearButton" Margin="8,0,0,0" Padding="10,3" Click="DictionaryClear_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="DictionaryProblem" Margin="0,8,0,0" FontSize="12" Foreground="#E5484D" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="DictionaryHint" Margin="0,10,0,0" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <!-- Brain -->
