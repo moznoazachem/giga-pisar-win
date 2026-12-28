@@ -679,8 +679,9 @@ public partial class PisarApp : Application
             // The model invents words when fed silence or flat noise. Absolute level is a poor
             // test (a line-level receiver on a mic jack sits 50 dB down), so we look for speech
             // dynamics: loud stretches well above the quiet ones.
-            bool silent = peak < SilenceFloor || !HasSpeechDynamics(samples);
-            Log.Write($"take {samples.Length / (double)Recorder.SampleRate:F1}s peak {20 * Math.Log10(Math.Max(peak, 1e-9)):F0} dBFS silent={silent}"
+            double? dynamics = SpeechDynamics.Ratio(samples, Recorder.SampleRate);
+            bool silent = peak < SilenceFloor || !SpeechDynamics.IsSpeech(dynamics);
+            Log.Write($"take {samples.Length / (double)Recorder.SampleRate:F1}s peak {20 * Math.Log10(Math.Max(peak, 1e-9)):F0} dBFS silent={silent} dynamics {dynamics?.ToString("F1") ?? "-"}"
                       + $" gap {_recorder.GapMs:F0}ms via {_recorder.Backend} parts {PartPeaks(samples)}");
 
             string text = "";
@@ -994,26 +995,6 @@ public partial class PisarApp : Application
         {
             _tray?.ShowBalloonTip(4000, L.T("Гига Писарь", "Giga Pisar"), text, Forms.ToolTipIcon.None);
         }
-    }
-
-    /// <summary>True when the take has bursts (speech) rather than a flat floor (silence or hum).</summary>
-    private static bool HasSpeechDynamics(float[] samples)
-    {
-        const int window = Recorder.SampleRate / 10;   // 100 ms
-        const double minLoudToQuietRatio = 2;          // permissive on purpose: a wrong "silence" verdict hides real speech
-        int n = samples.Length / window;
-        if (n < 3) return true;   // too short to judge; let the model decide
-        var rms = new double[n];
-        for (int w = 0; w < n; w++)
-        {
-            double sum = 0;
-            for (int i = w * window; i < (w + 1) * window; i++) sum += samples[i] * samples[i];
-            rms[w] = Math.Sqrt(sum / window);
-        }
-        Array.Sort(rms);
-        double quiet = rms[n / 4] + 1e-7;          // lower quartile: the floor
-        double loud = rms[n - 1 - n / 20];         // near the top, ignoring one-off clicks
-        return loud / quiet > minLoudToQuietRatio;
     }
 
     // ── tray ─────────────────────────────────────────────────────

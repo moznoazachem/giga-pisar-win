@@ -25,7 +25,7 @@ jobs:
 
       # Only the text tests for now: the capture tests fell behind Recorder.cs and fail on their own.
       - name: Run the text tests
-        run: dotnet test tests/GigaPisar.Tests -nologo --filter "FullyQualifiedName~HesitationsTests|FullyQualifiedName~SpacingTests|FullyQualifiedName~DashesTests|FullyQualifiedName~EndMarkTests"
+        run: dotnet test tests/GigaPisar.Tests -nologo --filter "FullyQualifiedName~HesitationsTests|FullyQualifiedName~SpacingTests|FullyQualifiedName~DashesTests|FullyQualifiedName~EndMarkTests|FullyQualifiedName~SpeechDynamicsTests"
 
       - name: Publish the app
         run: dotnet publish src/GigaPisar.csproj -c Release -r win-x64 --self-contained true -o dist/app -nologo
@@ -88,6 +88,15 @@ jobs:
       - name: Checksum
         shell: pwsh
         run: (Get-FileHash dist/GigaPisar-Setup.exe -Algorithm SHA256).Hash
+
+      # A run by hand is a trial build: the installer stays with the run, no release is touched.
+      - name: Keep the trial installer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GigaPisar-Setup-trial
+          path: dist/GigaPisar-Setup.exe
+          retention-days: 14
 
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/')
