@@ -109,6 +109,11 @@ public sealed class Recorder : IDisposable
     /// <summary>Milliseconds between the previous take's stop and this start (diagnostics for quick re-presses).</summary>
     public double GapMs { get; private set; }
 
+    /// <summary>Hears the take as it is recorded, 16 kHz mono; called on the capture thread. Set before StartAsync.</summary>
+    public AudioListener? Listener { get; set; }
+
+    public delegate void AudioListener(ReadOnlySpan<float> chunk);
+
     public Task StartAsync()
     {
         GapMs = _lastStop == DateTime.MinValue ? -1 : (DateTime.UtcNow - _lastStop).TotalMilliseconds;
@@ -203,6 +208,7 @@ public sealed class Recorder : IDisposable
                 float level = (float)Math.Clamp((db - _noiseDb) / span, 0, 1);
                 _levelSinceRead = Math.Max(_levelSinceRead, level);
             }
+            Listener?.Invoke(chunk);
             if (!_capHit && _samples.Count >= MaxTake.TotalSeconds * SampleRate) { _capHit = true; hitCap = true; }
         }
         if (hitCap) TakeTooLong?.Invoke();

@@ -14,8 +14,8 @@ public partial class DownloadWindow : Window
     /// <summary>The download of a speech model into targetDir.</summary>
     public DownloadWindow(Core.SpeechModel model, string targetDir)
         : this(L.T("Скачиваю модель распознавания", "Downloading the speech model"),
-               L.T($"Это делается один раз. Модель {model.Title} от Сбера, {model.Megabytes} МБ. После загрузки Писарь работает без интернета: звук никуда не отправляется.",
-                   $"A one-time step. Sber's {model.Title} model, {model.Megabytes} MB. Afterwards Pisar works offline: audio never leaves your computer."),
+               L.T($"Это делается один раз. Модель {(model.IsTiny ? "TinyASR от Telegram" : model.Title + " от Сбера")}, {model.Megabytes} МБ. После загрузки Писарь работает без интернета: звук никуда не отправляется.",
+                   $"A one-time step. {(model.IsTiny ? "Telegram's TinyASR" : "Sber's " + model.Title)} model, {model.Megabytes} MB. Afterwards Pisar works offline: audio never leaves your computer."),
                (progress, ct) => ModelDownloader.DownloadAsync(model, targetDir, progress, ct),
                L.T("1 ГБ", "1 GB"))
     {

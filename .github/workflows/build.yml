@@ -30,6 +30,41 @@ jobs:
       - name: Publish the app
         run: dotnet publish src/GigaPisar.csproj -c Release -r win-x64 --self-contained true -o dist/app -nologo
 
+      # TinyASR by Telegram, from its public source with our small patch.
+      - name: Build the TinyASR library
+        shell: bash
+        run: |
+          git init -q tinyasr && cd tinyasr
+          git fetch -q --depth 1 https://github.com/dkaraush/tinyasr c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+          git checkout -q FETCH_HEAD
+          git apply --ignore-whitespace ../patches/tinyasr-open-region-limit.patch
+          RUSTFLAGS="-C target-feature=+crt-static" cargo rustc --lib --release --features c-api --crate-type cdylib
+          cp target/release/tinyasr.dll ../dist/app/
+          cp LICENSE ../dist/app/LICENSE-TinyASR.txt
+
+      # The real model on a synthetic voice written to a file: the library loads and words come out.
+      - name: Recognize with TinyASR
+        shell: pwsh
+        run: |
+          $url = [regex]::Match((Get-Content src/Core/SpeechModel.cs -Raw), 'https://\S+tinyasr-en-ru-uk\.tar\.gz').Value
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\tiny.tar.gz"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\model" | Out-Null
+          & "$env:WINDIR\System32\tar.exe" -xzf "$env:RUNNER_TEMP\tiny.tar.gz" -C "$env:RUNNER_TEMP\model" --strip-components=1
+          powershell -NoProfile -Command {
+            Add-Type -AssemblyName System.Speech
+            $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
+            $s.SetOutputToWaveFile("$env:RUNNER_TEMP\say.wav", $f)
+            $s.Speak("Good morning. Please send the report before Friday, and call me when it is done.")
+            $s.Dispose()
+          }
+          $env:PISAR_MODEL_DIR = "$env:RUNNER_TEMP\model"; $env:PISAR_MODEL = 'tiny'
+          $p = Start-Process dist/app/GigaPisar.exe -ArgumentList '--transcribe', "$env:RUNNER_TEMP\say.wav", "$env:RUNNER_TEMP\said.txt" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "recognition did not finish" }
+          $said = Get-Content "$env:RUNNER_TEMP\said.txt" -Raw
+          $said
+          if ($p.ExitCode -ne 0 -or $said -notmatch 'model=tiny\s+\S+ \S+') { throw "TinyASR recognized nothing" }
+
       # The launcher must not carry the CET mark (see CETCompat in the csproj): with it the app
       # does not start on Windows 10 with a recent processor, and nothing in the logs says why.
       - name: Check the launcher
@@ -88,6 +123,13 @@ jobs:
       - name: Checksum
         shell: pwsh
         run: (Get-FileHash dist/GigaPisar-Setup.exe -Algorithm SHA256).Hash
+
+      - name: Keep the installer of a trial build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GigaPisar-Setup
+          path: dist/GigaPisar-Setup.exe
 
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/')

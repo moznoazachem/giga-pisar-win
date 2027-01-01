@@ -112,6 +112,8 @@ public partial class OverlayWindow : Window
         Caption.Visibility = Visibility.Collapsed;
         Bars.Visibility = Visibility.Visible;
         foreach (var b in _bars) b.Fill = BarBrush;
+        _captionSerial++;
+        _liveWidth = 0;
         _lockedSince = null;
         LockIcon.Visibility = Visibility.Collapsed;
         Elapsed.Visibility = Visibility.Collapsed;
@@ -185,6 +187,36 @@ public partial class OverlayWindow : Window
         await Task.Delay(SizeMs + 20);
         if (mine == _captionSerial) Caption.Visibility = Visibility.Collapsed;
     }
+
+    private const int LiveChars = 60;
+
+    /// <summary>The newest words of the take next to the wave while listening; the grey ones may still change.</summary>
+    public void ShowLive(string settled, string tentative)
+    {
+        if (_recorder == null || Bars.Visibility != Visibility.Visible) return;
+        string gap = settled.Length > 0 && tentative.Length > 0 ? " " : "";
+        string all = settled + gap + tentative;
+        if (all.Length == 0) return;
+        int cut = Math.Max(0, all.Length - LiveChars);
+        if (cut > 0 && all.IndexOf(' ', cut) is >= 0 and var space) cut = space + 1;
+        int dark = Math.Max(0, settled.Length + gap.Length - cut);
+        string tail = all[cut..];
+        _captionSerial++;   // a hint shown meanwhile no longer closes the caption
+        Caption.BeginAnimation(MaxWidthProperty, null);
+        Caption.BeginAnimation(OpacityProperty, null);
+        Caption.MaxWidth = double.PositiveInfinity;
+        Caption.Opacity = 1;
+        Caption.Inlines.Clear();
+        Caption.Inlines.Add(new System.Windows.Documents.Run((cut > 0 ? "…" : "") + tail[..dark]) { Foreground = Label.Foreground });
+        Caption.Inlines.Add(new System.Windows.Documents.Run(tail[dark..]) { Foreground = Brushes.Gray });
+        Caption.Visibility = Visibility.Visible;
+        Caption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Only ever wider: a pill that follows every word would twitch.
+        _liveWidth = Math.Max(_liveWidth, Math.Ceiling(Caption.DesiredSize.Width) + ListeningWidth);
+        Resize(_liveWidth);
+    }
+
+    private double _liveWidth;
 
     private const int SizeMs = 180;
 

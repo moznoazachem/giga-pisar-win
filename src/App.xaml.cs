@@ -564,6 +564,13 @@ public partial class PisarApp : Application
         _ = _model.GetAsync();
         _selectionAtPress = BrainUsable && _settings.BrainOnSelection ? SelectionReader.TryGetAsync(_lifetime.Token) : null;
         if (_selectionAtPress != null) _ = HintSelectionAsync(_selectionAtPress);
+        _live?.Cancel();
+        _live = SpeechModelInUse() is { IsTiny: true }
+            ? new Core.TinyAsr.Live(_model.GetAsync(), (settled, tentative) => Dispatcher.BeginInvoke(() => ShowLive(settled, tentative)))
+            : null;
+        _recorder.Listener = _live == null ? null : _live.Feed;
+        _secretField = true;   // until the field says otherwise
+        if (_live is { } take) _ = LookForPasswordAsync(take);
         try
         {
             await _recorder.StartAsync();
@@ -595,6 +602,26 @@ public partial class PisarApp : Application
             _overlay.ShowListening(_recorder);
         }
         if (_lockPending) { _lockPending = false; Lock(); }
+    }
+
+    /// <summary>TinyASR hears the take while it is spoken; null with GigaAM.</summary>
+    private Core.TinyAsr.Live? _live;
+
+    /// <summary>The words of a take into a password field are never shown.</summary>
+    private bool _secretField = true;
+
+    private async Task LookForPasswordAsync(Core.TinyAsr.Live take)
+    {
+        bool secret = true;   // a field that does not say is treated as one
+        try { secret = await Task.Run(Uia.FocusedIsPassword) != false; }
+        catch (Exception ex) { Log.Write($"password check: {ex.GetType().Name}"); }
+        if (ReferenceEquals(take, _live)) _secretField = secret;
+    }
+
+    private void ShowLive(string settled, string tentative)
+    {
+        if (_secretField) return;
+        if (_recorder.IsRecording && _settings.ShowOverlay) _overlay?.ShowLive(Dashes.Removed(settled), Dashes.Removed(tentative));
     }
 
     private void OnHotkeyReleased()
@@ -641,7 +668,7 @@ public partial class PisarApp : Application
         EndLock();
         if (!_recorder.IsRecording || _busy) return;
         _busy = true;
-        try { await _recorder.StopAsync(); }
+        try { await _recorder.StopAsync(); _live?.Cancel(); _live = null; _recorder.Listener = null; }
         catch (Exception ex) { Log.Write($"cancel: {ex.Message}"); }
         finally
         {
@@ -674,6 +701,9 @@ public partial class PisarApp : Application
         {
             var samples = await _recorder.StopAsync();
             overlay?.ShowRecognizing();
+            var live = _live;
+            _live = null;
+            _recorder.Listener = null;
 
             float peak = _recorder.TakePeak;
             // The model invents words when fed silence or flat noise. Absolute level is a poor
@@ -683,6 +713,7 @@ public partial class PisarApp : Application
             Log.Write($"take {samples.Length / (double)Recorder.SampleRate:F1}s peak {20 * Math.Log10(Math.Max(peak, 1e-9)):F0} dBFS silent={silent}"
                       + $" gap {_recorder.GapMs:F0}ms via {_recorder.Backend} parts {PartPeaks(samples)}");
 
+            if (silent || samples.Length <= MinTakeSamples) live?.Cancel();
             string text = "";
             string? brainFailure = null;
             bool editedSelection = false;
@@ -710,7 +741,15 @@ public partial class PisarApp : Application
                     Hint(L.T($"Не удалось загрузить модель распознавания: {ex.Message}", $"Could not load the speech model: {ex.Message}"));
                     return;
                 }
-                text = Dashes.Removed(await Task.Run(() => model.Transcribe(samples, Recorder.SampleRate)));
+                string? heard = null;
+                // A take raised this much was too quiet to be heard live: it goes through the model anew.
+                if (live != null && peak >= TargetPeak / 8)
+                {
+                    try { heard = await live.FinishAsync(samples.Length); }
+                    catch (Exception ex) { Log.Write($"live recognition failed: {ex.Message}"); }
+                }
+                else live?.Cancel();
+                text = Dashes.Removed(heard ?? await Task.Run(() => model.Transcribe(samples, Recorder.SampleRate)));
                 if (_settings.DropHesitations) text = Hesitations.Removed(text);
                 if (Brain.CancelledBody(text) is { } kept)
                 {

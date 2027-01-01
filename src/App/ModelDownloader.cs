@@ -47,7 +47,7 @@ public static class ModelDownloader
             // File by file: the other model stays where it is. The config goes last, so a move cut
             // short never looks like a whole model.
             Directory.CreateDirectory(targetDir);
-            foreach (var name in model.Sha256.Keys.Append(model.Config))
+            foreach (var name in model.Sha256.Keys.Where(n => n != model.Config).Append(model.Config))
                 File.Move(Path.Combine(temp, name), Path.Combine(targetDir, name), overwrite: true);
             progress.Report(new Progress(1, 1, "done"));
         }

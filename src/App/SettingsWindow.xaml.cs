@@ -219,13 +219,16 @@ public partial class SettingsWindow : Window
         var inUse = _speechModelInUse?.Invoke() ?? Core.SpeechModel.V4;
         SpeechModelLabel.Text = L.T("Модель распознавания", "Speech model");
         SpeechModelBox.Items.Clear();
-        foreach (var model in new[] { Core.SpeechModel.V3, Core.SpeechModel.V4 })
+        foreach (var model in new[] { Core.SpeechModel.V3, Core.SpeechModel.V4, Core.SpeechModel.Tiny })
             SpeechModelBox.Items.Add(new ComboBoxItem { Content = model.Title, Tag = model });
-        SpeechModelBox.SelectedIndex = inUse == Core.SpeechModel.V3 ? 0 : 1;
+        SpeechModelBox.SelectedIndex = inUse.IsTiny ? 2 : inUse == Core.SpeechModel.V3 ? 0 : 1;
         SpeechModelBox.IsEnabled = _selectSpeechModel != null;
         SpeechModelBadgeText.Text = L.T("есть новая", "new one out");
         SpeechModelBadge.Visibility = inUse == Core.SpeechModel.V3 ? Visibility.Visible : Visibility.Collapsed;
-        SpeechModelHint.Text = L.T("v4 новее: понимает английскую речь на уровне больших современных моделей, русский тоже стал точнее. Обе модели остаются на диске, переключаться можно в любой момент.",
+        SpeechModelHint.Text = inUse.IsTiny
+            ? L.T("Модель от Telegram, пробная. Слова видны рядом с волной, пока вы говорите, а текст встаёт в поле в конце. Ошибается чаще, чем GigaAM v4, особенно в английских словах. Если что-то не так, напишите нам на GitHub.",
+                  "A model by Telegram, a trial. The words show by the wave while you speak, and the text goes into the field at the end. It makes more mistakes than GigaAM v4, mostly in English words. If something is wrong, write to us on GitHub.")
+            : L.T("v4 новее: понимает английскую речь на уровне больших современных моделей, русский тоже стал точнее. Обе модели остаются на диске, переключаться можно в любой момент.",
                                    "v4 is newer: it understands English speech on par with large modern models, and Russian is more accurate too. Both models stay on the disk, so you can switch at any time.");
     }
 

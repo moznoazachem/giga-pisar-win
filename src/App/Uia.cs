@@ -86,6 +86,22 @@ internal static unsafe class Uia
         }
     }
 
+    /// <summary>True when the focused control hides what is typed into it; null when that cannot be told.</summary>
+    public static bool? FocusedIsPassword()
+    {
+        IntPtr automation = Automation(), element = IntPtr.Zero;
+        try
+        {
+            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Table(automation)[8])(automation, &element);
+            if (hr < 0 || element == IntPtr.Zero) return null;
+            int password = 0;
+            // IUIAutomationElement::get_CurrentIsPassword
+            hr = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Table(element)[35])(element, &password);
+            return hr < 0 ? null : password != 0;
+        }
+        finally { Release(element); }
+    }
+
     /// <summary>
     /// The selection of the focused control as text ranges (a bare caret is one empty range),
     /// or null when the control does not expose its text through UI Automation.

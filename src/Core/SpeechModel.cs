@@ -17,7 +17,8 @@ public sealed class SpeechModel
     public required IReadOnlyDictionary<string, string> Sha256 { get; init; }
 
     public bool IsV4 => Id == "v4";
-    public string Config => Name + ".yaml";
+    public bool IsTiny => Id == "tiny";
+    public string Config => IsTiny ? "tinyasr_en-ru-uk.tzf" : Name + ".yaml";
     public string TokenizerFile => Name + (IsV4 ? "_e2e_tokenizer.model" : "_tokenizer.model");
 
     /// <summary>With one file missing the model is not there at all.</summary>
@@ -49,7 +50,19 @@ public sealed class SpeechModel
         },
     };
 
-    public static readonly IReadOnlyList<SpeechModel> All = [V4, V3];
+    /// <summary>By Telegram: the words show while the person speaks. <see cref="Config"/> is the model itself.</summary>
+    public static readonly SpeechModel Tiny = new()
+    {
+        Id = "tiny", Name = "tinyasr", Title = "TinyASR (Telegram)", Megabytes = 34,
+        Url = "https://github.com/moznoazachem/giga-pisar-cli/releases/download/tinyasr-1/tinyasr-en-ru-uk.tar.gz",
+        Sha256 = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["tinyasr_vad.onnx"] = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+            ["tinyasr_en-ru-uk.tzf"] = "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+        },
+    };
+
+    public static readonly IReadOnlyList<SpeechModel> All = [V4, V3, Tiny];
 
     public static SpeechModel? ById(string? id) => All.FirstOrDefault(m => m.Id == id);
 
@@ -60,7 +73,7 @@ public sealed class SpeechModel
     /// </summary>
     public static IReadOnlyList<SpeechModel> Present(string dir, string? chosen)
     {
-        SpeechModel[] order = chosen == V4.Id ? [V4, V3] : [V3, V4];
+        SpeechModel[] order = chosen == Tiny.Id ? [Tiny, V4, V3] : chosen == V4.Id ? [V4, V3] : [V3, V4];
         return order.Where(m => m.ExistsIn(dir)).ToList();
     }
 }

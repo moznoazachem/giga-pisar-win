@@ -16,19 +16,21 @@ public sealed class Recognizer : IDisposable
     public const double MaxChunkSeconds = 24.0;   // the model is trained on clips up to 25 s
     private const int MaxSymbolsPerFrame = 3;
 
-    private readonly InferenceSession _encoder;
+    /// <summary>The model that can listen while the person speaks, when that is the one in use.</summary>
+    public TinyAsr? Tiny { get; }
+    private readonly InferenceSession _encoder = null!;       // the rest is GigaAM's
     private readonly InferenceSession? _decoder;
     private readonly InferenceSession? _joint;
     private readonly InferenceSession? _advance;
     private readonly int _head;
-    private readonly Tokenizer _tokenizer;
-    private readonly Features _features;
-    private readonly ModelConfig _cfg;
+    private readonly Tokenizer _tokenizer = null!;
+    private readonly Features _features = null!;
+    private readonly ModelConfig _cfg = null!;
     private readonly RunOptions _runOptions = new();
 
     public string ModelDir { get; }
     public SpeechModel Model { get; }
-    public int SampleRate => _cfg.Features.SampleRate;
+    public int SampleRate => Tiny != null ? 16000 : _cfg.Features.SampleRate;
 
     public static bool ModelExists(string dir) => SpeechModel.All.Any(m => m.ExistsIn(dir));
 
@@ -49,6 +51,7 @@ public sealed class Recognizer : IDisposable
     {
         ModelDir = modelDir;
         Model = model;
+        if (model.IsTiny) { Tiny = new TinyAsr(modelDir); return; }
         string ModelName = model.Name;
         _cfg = ModelConfig.Load(Path.Combine(modelDir, model.Config));
         _features = new Features(_cfg.Features);
@@ -114,6 +117,7 @@ public sealed class Recognizer : IDisposable
     {
         if (rate != SampleRate)
             throw new ArgumentException($"Expected {SampleRate} Hz audio, got {rate} Hz");
+        if (Tiny != null) return Tiny.Transcribe(samples);   // it hears pauses itself, so a long take goes in whole
         if (_advance != null && Loudness(samples, rate) < SilenceDb) return "";
 
         double total = (double)samples.Length / rate;
@@ -257,7 +261,8 @@ public sealed class Recognizer : IDisposable
     public void Dispose()
     {
         _runOptions.Dispose();
-        _encoder.Dispose();
+        Tiny?.Dispose();
+        _encoder?.Dispose();
         _decoder?.Dispose();
         _joint?.Dispose();
         _advance?.Dispose();
